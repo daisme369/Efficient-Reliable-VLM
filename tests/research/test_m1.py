@@ -202,7 +202,7 @@ class M1Tests(unittest.TestCase):
             raw["train"].update(epochs=1, batch_size=4, checkpoint_steps=1, gradient_checkpointing=False)
             raw["io"] = {"pin_memory": False}
             write_json(config_path, raw)
-            # The production runner shares mechanics with B1. Only model download and text processing are substituted.
+            # Create a historical adapter through the synthetic-only training fixture.
             with patch("peft.PeftModel.from_pretrained", side_effect=reload), \
                  patch("cxr_research.training.medgemma.load_model", side_effect=lambda *a, **k: (Tiny(), Processor())), \
                  patch("cxr_research.training.medgemma.VQACollator", Collator), \
@@ -210,9 +210,16 @@ class M1Tests(unittest.TestCase):
                  patch("cxr_research.evaluation.m1.VQACollator", Collator), \
                  patch("sys.path", [str(ROOT / "scripts/gpu"), *sys.path]):
                 from run_m1 import main
+                from cxr_research.training.medgemma import train
                 with patch("run_m1.print", side_effect=print_result), patch("run_m1.os.umask"), patch.dict("os.environ"):
-                    self.assertEqual(main(["train", "--config", str(config_path)]), 0)
+                    config = load_config(config_path)
+                    manifest = load_manifest(config.data)
+                    settings = json.loads(Path(config.protocol).read_text())["m1"]
+                    bundle = M1Bundle(manifest, Path(config.data.manifest).parent, settings["bundle_report_sha256"],
+                                      synthetic=True, pilot=settings.get("pilot", False))
                     run_dir = Path(raw["output_root"]) / raw["run_id"]
+                    run_dir.mkdir(parents=True)
+                    train(config, manifest, run_dir, multitask=bundle)
                     self.assertTrue((run_dir / "latest_checkpoint.json").is_file())
                     adapter = run_dir / "adapter"
                     self.assertTrue((adapter / "artifact_hashes.json").is_file())

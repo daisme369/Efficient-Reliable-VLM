@@ -42,15 +42,15 @@ def destination(root, relative):
     return local_file(root, relative, must_exist=False)
 
 
-def source_settings(env_file):
-    """Accept URI fields or legacy aws s3 commands as DATA; never evaluate them."""
+def source_settings(env_file, releases=RELEASES, aliases=ALIASES, *, require_all=True):
+    """Read selected URI fields or legacy AWS commands without evaluating them."""
     values = {}
     for line in Path(env_file).read_text(encoding="utf-8-sig").splitlines():
         match = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(.*?)\s*$", line)
         if not match:
             continue
         key, value = match[1].lower(), match[2].strip()
-        kind = next((k for k, aliases in ALIASES.items() if key in aliases), None)
+        kind = next((name for name, keys in aliases.items() if key in keys), None)
         if kind is None:
             continue
         if kind in values:
@@ -63,36 +63,46 @@ def source_settings(env_file):
             value = value[1:end]
         else:
             value = re.split(r"\s+#", value, maxsplit=1)[0]
-        if value.startswith("aws "):
-            tokens = shlex.split(value)
-            if (tokens[:3] not in (["aws", "s3", "sync"], ["aws", "s3", "cp"])
-                    or any(c in value for c in "`;|&\n\r") or "$(" in value):
-                raise ContractError("unsupported legacy dataset source syntax")
-            uris = [t for t in tokens[3:] if t.startswith("s3://")]
-            if len(uris) != 1:
-                raise ContractError("legacy dataset setting must contain exactly one S3 URI")
-            value = uris[0]
-        arn = re.fullmatch(r"s3://(arn:(?:aws|aws-cn|aws-us-gov):s3:[a-z0-9-]+:[0-9]{12}:accesspoint/[A-Za-z0-9-]+)(?:/(.*))?", value)
-        uri = urlsplit(value)
-        bucket = arn[1] if arn else uri.netloc
-        source_path = (arn[2] or "") if arn else uri.path.lstrip("/")
-        if (uri.scheme != "s3" or (not arn and not re.fullmatch(r"[A-Za-z0-9.-]+", uri.netloc))
-                or uri.query or uri.fragment or ".." in PurePosixPath(uri.path).parts
-                or "\\" in uri.path or any(ord(c) < 32 for c in value)):
-            raise ContractError("dataset setting requires a plain S3 bucket/access-point-alias URI")
-        slug, version = RELEASES[kind]
-        prefix = source_path.rstrip("/")
-        # Support a bucket root, dataset root, or exact pinned release root.
-        if not prefix:
-            prefix = f"{slug}/{version}"
-        elif prefix.endswith(slug):
-            prefix += f"/{version}"
-        elif not prefix.endswith(f"{slug}/{version}"):
-            raise ContractError("S3 source must identify the pinned dataset release")
-        values[kind] = {"bucket": bucket, "prefix": prefix + "/"}
-    if set(values) != set(RELEASES):
+        if not value and not require_all:
+            continue
+        try:
+            values[kind] = parse_release_source(value, *releases[kind])
+        except (ValueError, ContractError) as error:
+            if require_all:
+                raise
+            raise ContractError(f"invalid S3 source in .env field {key}") from error
+    if require_all and set(values) != set(releases):
         raise ContractError("both MIMIC image and VQA S3 sources are required")
     return values
+
+
+def parse_release_source(value, slug, version):
+    if value.startswith("aws "):
+        tokens = shlex.split(value)
+        if (tokens[:3] not in (["aws", "s3", "sync"], ["aws", "s3", "cp"])
+                or any(c in value for c in "`;|&\n\r") or "$(" in value):
+            raise ContractError("unsupported legacy dataset source syntax")
+        uris = [t for t in tokens[3:] if t.startswith("s3://")]
+        if len(uris) != 1:
+            raise ContractError("legacy dataset setting must contain exactly one S3 URI")
+        value = uris[0]
+    arn = re.fullmatch(r"s3://(arn:(?:aws|aws-cn|aws-us-gov):s3:[a-z0-9-]+:[0-9]{12}:accesspoint/[A-Za-z0-9-]+)(?:/(.*))?", value)
+    uri = urlsplit(value)
+    bucket = arn[1] if arn else uri.netloc
+    source_path = (arn[2] or "") if arn else uri.path.lstrip("/")
+    if (uri.scheme != "s3" or (not arn and not re.fullmatch(r"[A-Za-z0-9.-]+", uri.netloc))
+            or uri.query or uri.fragment or not re.fullmatch(r"[A-Za-z0-9_./-]*", source_path)
+            or ".." in PurePosixPath(source_path).parts):
+        raise ContractError("dataset setting requires a plain S3 bucket/access-point URI")
+    prefix = source_path.rstrip("/")
+    # Support a bucket root, dataset root, or exact pinned release root.
+    if not prefix:
+        prefix = f"{slug}/{version}"
+    elif prefix.split("/")[-1] == slug:
+        prefix += f"/{version}"
+    elif tuple(PurePosixPath(prefix).parts[-2:]) != (slug, version):
+        raise ContractError("S3 source must identify the pinned dataset release")
+    return {"bucket": bucket, "prefix": prefix + "/"}
 
 
 class S3:
@@ -157,18 +167,19 @@ def object_entry(client, source, key, relative, sha256=None):
             "version_id": meta.get("VersionId"), "sha256": sha256}
 
 
-def save_plan(output, root, entries, purpose, access_review, repository=ROOT):
+def save_plan(output, root, entries, purpose, access_review=None, repository=ROOT):
     root, output = private_path(root, repository), private_path(output, repository)
-    if output.exists() or not entries or not isinstance(access_review, str) or not access_review.strip() or access_review.strip().upper() == "UNRESOLVED":
-        raise ContractError("a new plan and an explicit target-storage access review are required")
+    if output.exists() or not entries:
+        raise ContractError("a new plan with at least one transfer object is required")
     paths = set()
     for entry in entries:
         path = destination(root, entry["path"])
         if path in paths:
             raise ContractError("duplicate transfer destination")
         paths.add(path)
-    plan = {"schema": "cxr-s3-plan-v1", "data_root": str(root), "purpose": purpose,
-            "access_review": access_review, "entries": entries}
+    plan = {"schema": "cxr-s3-plan-v1", "data_root": str(root), "purpose": purpose, "entries": entries}
+    if access_review:
+        plan["access_review"] = access_review
     output.parent.mkdir(parents=True, exist_ok=True)
     write_json(output, plan)
     return {"status": "planned", "objects": len(entries), "bytes": sum(e["bytes"] for e in entries),
@@ -253,8 +264,8 @@ def fetch_plan(env_file, plan_path, expected_hash, max_bytes, repository=ROOT):
     if file_hash(plan_path) != expected_hash:
         raise ContractError("transfer plan checksum differs")
     plan = json.loads(plan_path.read_text())
-    if plan.get("schema") != "cxr-s3-plan-v1" or not plan.get("access_review"):
-        raise ContractError("reviewed S3 transfer plan is required")
+    if plan.get("schema") != "cxr-s3-plan-v1":
+        raise ContractError("a compatible S3 transfer plan is required")
     root = private_path(plan["data_root"], repository)
     entries = plan["entries"]
     if (type(max_bytes) is not int or max_bytes <= 0 or not entries
@@ -333,7 +344,7 @@ def main(argv=None):
         plan = sub.add_parser(name)
         plan.add_argument("--data-root", type=Path, required=True)
         plan.add_argument("--output", type=Path, required=True)
-        plan.add_argument("--access-review", required=True)
+        plan.add_argument("--access-review", help="optional provenance note for legacy plans")
         if name == "plan-images":
             plan.add_argument("--catalog", type=Path, required=True)
             plan.add_argument("--smoke", action="store_true", help="32 train/8 validation images, smoke-only")

@@ -1,4 +1,4 @@
-"""Check a private B1 run in the locked GPU container; train only with --train."""
+"""Check historical B1 inputs and checkpoint integrity."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from cxr_research.data.manifest import load_manifest
-from cxr_research.experiments.config import check_protocol, check_storage, load_config
+from cxr_research.experiments.config import Q1_TRAINING_REQUIRED, check_protocol, check_storage, load_config
 from cxr_research.experiments.environment import gpu_preflight
 from cxr_research.utils.errors import ContractError
 
@@ -95,18 +95,14 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--resume", type=Path)
-    parser.add_argument("--train", action="store_true", help="start training after all preflight checks pass")
+    parser.add_argument("--train", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
+        if args.train:
+            raise ContractError(Q1_TRAINING_REQUIRED)
         result = bootstrap(args.config, args.cache, resume=args.resume)
         print(json.dumps(result), flush=True)
-        if not args.train:
-            return 0
-        from cxr_research.cli import main as run
-        command = ["--repository", str(ROOT), "train", "--config", str(args.config)]
-        if args.resume:
-            command += ["--resume", str(args.resume)]
-        return run(command)
+        return 0
     except KeyboardInterrupt:
         print("Bootstrap interrupted; existing checkpoints are retained.", file=sys.stderr)
         return 130

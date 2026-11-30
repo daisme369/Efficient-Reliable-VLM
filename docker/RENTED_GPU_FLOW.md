@@ -1,9 +1,8 @@
 # Proposed rented-GPU workflow
 
-Status: B1 stage tooling implemented 2026-10-30; see
-[the executable B1 workflow](../configs/B1_PIPELINE.md). No rental or bulk dataset
-transfer has been executed. Real runs still require data-access/protocol reviews
-and actual locked-container GPU verification.
+This document records the historical stage proposal for B1. Use the
+[current Q1 workflow](../docs/Q1_EXECUTION.md) for all new LoRA runs and
+[Vast setup](RENTAL.md) for the container.
 
 ## Prepare before renting
 

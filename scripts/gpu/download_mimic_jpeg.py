@@ -97,16 +97,18 @@ def _credentials_from_stdin() -> dict[str, str]:
 
 def run(args, *, shutdown_event=None, backend_factory=None) -> dict:
     """Validate local control inputs, then resume under fetch_plan's sole lock."""
-    for name in ("plan", "publisher", "data_root", "receipt", "status", "completion", "source_env", "access_review"):
+    names = ["plan", "publisher", "data_root", "receipt", "status", "completion", "source_env"]
+    if bool(args.access_review) != bool(args.access_review_sha256):
+        raise BulkSyncError("incomplete_access_review_reference")
+    if args.access_review:
+        names.append("access_review")
+    for name in names:
         _assert_no_symlinks(Path(getattr(args, name)))
-    paths = {name: private_path(getattr(args, name)) for name in (
-        "plan", "publisher", "data_root", "receipt", "status", "completion",
-        "source_env", "access_review",
-    )}
+    paths = {name: private_path(getattr(args, name)) for name in names}
     if len(set(paths.values())) != len(paths):
         raise BulkSyncError("control_paths_overlap")
     # A status/receipt must never alias, replace or live below image payloads.
-    for name in ("plan", "publisher", "receipt", "status", "completion", "source_env", "access_review"):
+    for name in paths.keys() - {"data_root"}:
         _assert_no_symlinks(paths[name])
         if paths[name].is_relative_to(paths["data_root"] / "files"):
             raise BulkSyncError("control_path_inside_images")
@@ -114,7 +116,7 @@ def run(args, *, shutdown_event=None, backend_factory=None) -> dict:
         raise BulkSyncError("receipt_requires_data_root")
     if paths["completion"].exists():
         raise BulkSyncError("completion_certificate_exists")
-    if _hash_private(paths["access_review"]) != args.access_review_sha256:
+    if args.access_review and _hash_private(paths["access_review"]) != args.access_review_sha256:
         raise BulkSyncError("access_review_hash_mismatch")
     source = source_settings(paths["source_env"])["images"]
     # Crucially, do NOT call make_plan here. It estimates a first full download.
@@ -188,8 +190,10 @@ def run(args, *, shutdown_event=None, backend_factory=None) -> dict:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("plan", "publisher", "data-root", "receipt", "status", "completion",
-                 "source-env", "access-review", "plan-sha256", "access-review-sha256"):
+                 "source-env", "plan-sha256"):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--access-review", help="optional historical provenance file")
+    parser.add_argument("--access-review-sha256", help="required only with --access-review")
     parser.add_argument("--max-bytes", type=int, required=True)
     parser.add_argument("--reserve-bytes", type=int, required=True)
     parser.add_argument("--expected-images", type=int, default=377110)

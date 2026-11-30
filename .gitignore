@@ -227,6 +227,7 @@ __marimo__/
 /docs/*
 !/docs/agents/
 !/docs/VAST_GROUNDING_TRAINING.md
+!/docs/Q1_EXECUTION.md
 
 # Data
 /data

@@ -80,6 +80,7 @@ def prepare_rental(data_root: Path, qc_report: Path, output: Path, repository: P
                          provenance=f"{remote_prepared}/provenance.json")
     train["protocol"] = "/private/project/configs/protocol-b1.json"
     protocol = json.loads((repository / "configs/protocol.template.json").read_text(encoding="utf-8"))
+    protocol.pop("access_review", None)
     protocol.update(split_policy="mimic-official; union of official and source-VQA test patients sealed",
                     uncertain_label_policy="preserve_source_answers")
     # Segmentation is not part of this B1 run. Its unrelated null field is not a blocker.

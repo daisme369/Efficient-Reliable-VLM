@@ -1,0 +1,13 @@
+{
+  "snapshot": "q1-20261129-v2",
+  "schema": "cxr-q1-v1",
+  "decision_id": "q1-mapping-20261129-v1",
+  "decision_sha256": "9608b44324a104342a13ecb74de4cf3ffad4c86f819db6a0fbef7808d1cd1a80",
+  "review_sha256": "7ab03b6192dd0664ca89b96e9ed78f3c8ef32f5a514fa775db5b1d2777cf3b50",
+  "subject_assignments_sha256": "a780d665176df47f1befd395636abd21c654c4ff3a789a84d13561e58c46846b",
+  "manifest_sha256": {
+    "train": "239d37fa12eb8229a96aaec260adf37db1c209d784059209a78213ff73542f19",
+    "validation": "956874a87b41eee102c98d5726b540a59074d584aa53dedcba50fbfbabec5be1",
+    "test": "d75924ec3b1549e2c39769743a6ba068a0b3d401ca884a2b26a720c38dfdb042"
+  }
+}

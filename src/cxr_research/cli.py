@@ -7,7 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from cxr_research.experiments.config import check_protocol, check_storage, load_config
+from cxr_research.experiments.config import Q1_TRAINING_REQUIRED, check_protocol, check_storage, load_config
 from cxr_research.data.manifest import load_manifest
 from cxr_research.utils.errors import ContractError
 from cxr_research.utils.paths import repository_root
@@ -75,6 +75,11 @@ def main(argv=None):
             print(json.dumps(prepare(args.spec, repository)))
             return 0
         config = load_config(args.config)
+        if args.command == "train" and config.task == "medgemma":
+            if config.baseline == "B0":
+                raise ContractError("B0 is frozen; use evaluate")
+            if not config.data.synthetic:
+                raise ContractError(Q1_TRAINING_REQUIRED)
         check_storage(config, repository)
         if args.command == "pack":
             from cxr_research.data.shards import pack_shards
@@ -101,8 +106,6 @@ def main(argv=None):
                               "protocol_status": "not_checked", "GPU_status": "not_checked"}))
             return 0
         check_protocol(config, manifest.sha256, manifest.provenance_sha256)
-        if args.command == "train" and config.baseline == "B0":
-            raise ContractError("B0 is frozen; use evaluate")
         checkpoint = getattr(args, "checkpoint", None) or getattr(args, "resume", None)
         if checkpoint and not config.data.synthetic and checkpoint.resolve().is_relative_to(repository):
             raise ContractError("restricted checkpoints must be outside source repository")

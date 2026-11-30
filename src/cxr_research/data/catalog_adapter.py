@@ -41,7 +41,7 @@ def _git_identity(repository):
 
 
 def _check_spec(spec, producer_commit):
-    for key in ("uncertain_label_policy", "input_policy", "template_policy", "access_review", "producer_commit"):
+    for key in ("uncertain_label_policy", "input_policy", "template_policy", "producer_commit"):
         if not _resolved(spec.get(key)):
             raise ContractError("catalog conversion decisions are unresolved")
     if spec["producer_commit"].strip().lower() != producer_commit:

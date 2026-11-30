@@ -76,10 +76,12 @@ class RentalAccessTests(unittest.TestCase):
         self.assertIn("compute_cap=1200 gpu_name in [", queries[1])
         self.assertIn("RTX_PRO_6000_Blackwell_Server_Edition", queries[1])
         for query in queries:
-            for required in ("num_gpus=1", "datacenter=true", "cpu_arch=amd64",
-                             "driver_version>=580.0.0", "cuda_vers>=13", "verified=true",
-                             "reliability>0.99", "disk_space>=350"):
+            for required in ("num_gpus=1", "cpu_arch=amd64", "driver_version>=580.0.0",
+                             "cuda_vers>=13", "disk_space>=350"):
                 self.assertIn(required, query)
+            for opt_in in ("datacenter", "verified", "reliability"):
+                self.assertNotIn(opt_in, query)
+        self.assertTrue(all(call.kwargs["no_default"] for call in client.search_offers.call_args_list))
         self.assertEqual([call[0] for call in client.method_calls],
                          ["show_user", "search_offers", "search_offers"])
 
@@ -100,6 +102,23 @@ class RentalAccessTests(unittest.TestCase):
              patch.dict(sys.modules, {"vastai": SimpleNamespace(VastAI=Mock(return_value=client))}):
             result = rental_access.vast_status("generated-key", 350)
         self.assertEqual([row["id"] for row in result["offers"]], [100, 101])
+
+    def test_user_offer_filters_and_existing_instance(self):
+        client = Mock(spec=["show_user", "search_offers", "show_instances"])
+        candidate = {"id": 123, "gpu_name": "RTX_PRO_6000_Blackwell", "compute_cap": 1200,
+                     "cpu_ram": 64000, "gpu_ram": 96000, "dph_total": 1.5}
+        client.search_offers.return_value = [candidate, candidate | {"id": 456, "dph_total": 2.5}]
+        client.show_instances.return_value = [candidate | {"ssh_host": "private-host", "actual_status": "running"}]
+        with patch.object(rental_access, "vast_client", return_value=(client, "1.9.1")):
+            offers = rental_access.vast_status("fixture", 800, gpu="rtx-pro-6000-blackwell", min_ram=64,
+                                               min_vram=96, max_hourly=2, datacenter=True)
+            instance = rental_access.vast_instances("fixture", 123)
+        self.assertEqual([row["id"] for row in offers["offers"]], [123])
+        query = client.search_offers.call_args.kwargs["query"]
+        for item in ("datacenter=true", "cpu_ram>=64", "gpu_ram>=96", "dph_total<=2", "disk_space>=800"):
+            self.assertIn(item, query)
+        self.assertEqual(instance["instances"][0]["actual_status"], "running")
+        self.assertNotIn("ssh_host", instance["instances"][0])
 
     def test_provider_failure_cannot_echo_secret_or_response(self):
         self.path.write_text("VAST_API_KEY=generated-secret\n")

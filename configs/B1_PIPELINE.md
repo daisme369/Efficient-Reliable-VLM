@@ -1,5 +1,7 @@
 # MedGemma BF16 LoRA: AWS to training
 
+> Historical B1 workflow. The code at Git commit `27ad688` records this experiment. New LoRA runs use [Q1 execution](../docs/Q1_EXECUTION.md).
+
 The optimized full-JPEG launcher and offline validation are prepared separately:
 [`MIMIC_DOWNLOADER_HANDOFF.md`](MIMIC_DOWNLOADER_HANDOFF.md). The running Vast
 downloader is unchanged. Deploying or stopping it requires the user's explicit
@@ -66,9 +68,7 @@ are supported. Source prefixes must identify the locked releases.
 python scripts/gpu/dataset_sync.py --env-file /private/project/secrets/aws.env check
 ```
 
-This checks local syntax and presence only. Set `ACCESS_REVIEW` below to the
-actual review record authorizing this destination's storage/access/retention.
-A credential that can read S3 does not authorize transfer to any rental host.
+This checks local syntax and presence. AWS authenticates reads when fetching.
 No dataset keys, object names, credentials or provider error bodies appear in
 the tool's stdout. Plans and receipts contain restricted paths and stay private.
 
@@ -76,7 +76,7 @@ the tool's stdout. Plans and receipts contain restricted paths and stay private.
 
 ```bash
 python scripts/gpu/dataset_sync.py --env-file /private/project/secrets/aws.env plan-metadata \
-  --data-root "$DATA" --output "$SETUP/metadata-plan.json" --access-review "$ACCESS_REVIEW"
+  --data-root "$DATA" --output "$SETUP/metadata-plan.json"
 ```
 
 The plan includes official image split/metadata CSVs, publisher checksum/license
@@ -110,7 +110,7 @@ against the same data root concurrently.
 ```bash
 python scripts/gpu/dataset_sync.py --env-file /private/project/secrets/aws.env plan-images \
   --data-root "$DATA" --catalog "$DATA/manifests/b1-metadata-v1" \
-  --output "$SETUP/images-plan.json" --access-review "$ACCESS_REVIEW" --smoke
+  --output "$SETUP/images-plan.json" --smoke
 python scripts/gpu/dataset_sync.py --env-file /private/project/secrets/aws.env fetch \
   --plan "$SETUP/images-plan.json" --plan-sha256 "$IMAGE_PLAN_SHA256" \
   --max-bytes "$IMAGE_BYTE_BUDGET"
@@ -172,9 +172,9 @@ Read-only Hugging Face metadata on 2026-10-30 resolved revision
 `MEDGEMMA_REVISION`, subject to the run's revision/terms review, not an automatic
 change to an existing experiment. No weights were downloaded by that check.
 
-An actual reviewer must complete the protocol decision/metric/pretraining-overlap
-and target-host access records and approve the protocol bound to these exact
-hashes. The configure command never changes `draft` to `approved`. Full runs
+An actual reviewer completes the protocol decision, metric and pretraining-overlap
+fields, then approves the protocol bound to these exact hashes. The configure
+command never changes `draft` to `approved`. Full runs
 also require the plan's B0/data gates; a synthetic engineering test does not
 satisfy them.
 

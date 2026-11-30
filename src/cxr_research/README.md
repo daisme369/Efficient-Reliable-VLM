@@ -1,6 +1,6 @@
 # Research package architecture
 
-This package implements development runs for MedGemma 1.5 B0/B1, exploratory M1, and a binary anatomical U-Net. Use the [Vast.ai runbook](../../docs/VAST_GROUNDING_TRAINING.md#7-chạy-m1-trên-tập-phát-triển) for the M1 entry point. Independent B2/B3 runs and final test evaluation still require implementation.
+This package implements MedGemma Q1 fine-tuning and evaluation, historical B0/B1/M1 evaluation, and anatomical U-Net training. All new LoRA runs use the [locked Q1 manifest](../../configs/q1-manifest.json). [Q1 runbook](../../docs/Q1_EXECUTION.md)
 
 ## Ownership
 
@@ -36,12 +36,10 @@ flowchart LR
 
 MedGemma keeps its own processor and chat template. U-Net uses paired letterboxing and mask transforms. Neither applies the other task's preprocessing. No horizontal flip or random crop is exposed.
 
-MedGemma B0/B1 templates load unquantized BF16 base weights via
-`medgemma.quantization: "none"`. B1 trains language-only LoRA with FP32 adapters
-and BF16 mixed-precision compute; base, vision and projector weights stay frozen.
-The explicit `"nf4"` option retains QLoRA for separately recorded profiles.
-Model identity includes precision/quantization and rejects mismatched artifacts.
-See [the profile and migration notes](../../../configs/README.md#medgemma-bf16-lora-profile).
+Q1 loads unquantized BF16 base weights and trains language-only LoRA with FP32
+adapters and BF16 mixed precision. The base, vision encoder and projector stay
+frozen. The trainer verifies the shared split hashes and binds them to the adapter
+identity. [Historical profiles](../../configs/README.md#medgemma-bf16-lora-profile)
 
 `UNet` is a `torch.nn.Module`; datasets are PyTorch dataset classes; `VQACollator` owns processor state; `SplitAudit` owns the identity maps; configuration and records use dataclasses. Stateless calculations remain functions. There is no generic base trainer or plugin registry: Hugging Face owns MedGemma optimization, while U-Net uses its own short training loop.
 

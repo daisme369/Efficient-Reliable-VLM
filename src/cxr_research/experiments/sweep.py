@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from cxr_research.experiments.config import ExperimentConfig, check_storage, config_from_dict
+from cxr_research.experiments.config import Q1_TRAINING_REQUIRED, ExperimentConfig, check_storage, config_from_dict
 from cxr_research.utils.errors import ContractError
 from cxr_research.utils.hashing import file_hash
 from cxr_research.utils.io import write_json
@@ -143,6 +143,8 @@ def load_sweep(path: Path, repository: Path) -> SweepPlan:
 
 def run_sweep(plan: SweepPlan, repository: Path) -> int:
     """Never reuse a sweep directory. Each child executes the existing train gates."""
+    if any(run.config.task == "medgemma" and not run.config.data.synthetic for run in plan.runs):
+        raise ContractError(Q1_TRAINING_REQUIRED)
     try:
         plan.directory.mkdir(parents=True, exist_ok=False)
     except FileExistsError:

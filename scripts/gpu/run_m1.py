@@ -1,4 +1,4 @@
-"""Validate, train or evaluate the private M1 development experiment."""
+"""Validate or evaluate historical M1 development artifacts."""
 
 import argparse
 import json
@@ -9,21 +9,23 @@ import sys
 from bootstrap import ROOT, check_cache
 from cxr_research.data.m1 import M1Bundle, read_json
 from cxr_research.data.manifest import load_manifest
-from cxr_research.experiments.config import check_protocol, check_storage, load_config
+from cxr_research.experiments.config import Q1_TRAINING_REQUIRED, check_protocol, check_storage, load_config
 from cxr_research.utils.errors import ContractError
 from cxr_research.utils.io import write_json
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("validate", "train", "evaluate"))
+    parser.add_argument("command", choices=("validate", "train", "evaluate"), metavar="{validate,evaluate}")
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--checkpoint", type=Path, help="M1 adapter directory for evaluation")
-    parser.add_argument("--resume", type=Path, help="M1 recovery checkpoint using the identical experiment")
+    parser.add_argument("--resume", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     os.umask(0o077)
     try:
+        if args.command == "train" or args.resume:
+            raise ContractError(Q1_TRAINING_REQUIRED)
         config = load_config(args.config)
         check_storage(config, ROOT)
         if (config.task, config.baseline, config.io.backend, config.medgemma.local_files_only,
@@ -32,10 +34,9 @@ def main(argv=None):
         if not config.data.synthetic and (config.device, config.train.precision, config.runtime_profile) != (
                 "cuda", "bf16", "cu130"):
             raise ContractError("real M1 runs require the standard BF16 CUDA 13 profile")
-        if ((args.command == "evaluate") != bool(args.checkpoint)
-                or (args.resume is not None and args.command != "train")):
-            raise ContractError("evaluation requires an adapter; resume is for training checkpoints")
-        for path in (args.checkpoint, args.resume, args.cache):
+        if (args.command == "evaluate") != bool(args.checkpoint):
+            raise ContractError("evaluation requires an adapter")
+        for path in (args.checkpoint, args.cache):
             if path is not None and (not path.is_absolute() or (
                     not config.data.synthetic and path.resolve().is_relative_to(ROOT))):
                 raise ContractError("cache and checkpoint paths must be absolute and private")
@@ -86,12 +87,8 @@ def main(argv=None):
             record.update(variant="M1", m1=bundle.identity, target_risk=risk)
             write_json(directory / "run.json", record)
             write_json(directory / "data_summary.json", summary)
-            if args.command == "train":
-                from cxr_research.training.medgemma import train
-                train(config, manifest, directory, resume=args.resume, multitask=bundle)
-            else:
-                from cxr_research.evaluation.m1 import evaluate
-                evaluate(config, manifest, bundle, directory, args.checkpoint.resolve(), risk)
+            from cxr_research.evaluation.m1 import evaluate
+            evaluate(config, manifest, bundle, directory, args.checkpoint.resolve(), risk)
         print(json.dumps({"status": "complete", "variant": "M1", "split": "development"}))
         return 0
     except ContractError as exc:
