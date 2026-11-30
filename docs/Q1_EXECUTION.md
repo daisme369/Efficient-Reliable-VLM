@@ -51,7 +51,7 @@ if [[ ! -f "$SPLIT_AUDIT" ]]; then
   python -m cxr_research.data.q1_audit --data-root "$DATA" --manifest-dir "$MANIFEST" \
     --rebuilt-manifest-dir "$REBUILD" --output "$SPLIT_AUDIT"
 fi
-python -m cxr_research.training.q1 check-manifest --manifest-dir "$MANIFEST" --split-audit "$SPLIT_AUDIT"
+python -m cxr_research.data.q1_manifest --manifest-dir "$MANIFEST" --split-audit "$SPLIT_AUDIT"
 cp "$MANIFEST/manifest_summary.json" "$AGG/manifest_summary.json"
 cp "$SPLIT_AUDIT" "$AGG/split_audit.json"
 ```

@@ -61,7 +61,7 @@ Have the developer or executor review `split_audit.json` and record the result b
 
 Trace the CLI through the dataset, collator, model loader, trainer, and evaluator with GitNexus. Follow the repository's [graph review instructions](AGENTS.md) before editing a symbol. Run an upstream impact check and record affected callers, processes, and risk. Before committing code, run the graph change analysis.
 
-- Run `check-manifest` and use [the Q1 trainer](src/cxr_research/training/q1.py) for optimization, validation, test inference, and adapter reload.
+- Run the [standalone Q1 manifest check](src/cxr_research/data/q1_manifest.py). Use [the Q1 trainer](src/cxr_research/training/q1.py) for optimization, validation, test inference, and adapter reload.
 - Exercise [the Q1 collator](src/cxr_research/preprocessing/q1.py) on each task. Check ordered views, token lengths, assistant-only labels, and preservation of the complete serialized structured answer.
 - Inspect [LoRA loading](src/cxr_research/models/medgemma.py). Record the base revision, processor revision, target modules, and trainable parameter count. Verify frozen base weights and nonzero gradients on the adapter. Record the task sampling weights and supervised token counts per task.
 

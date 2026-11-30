@@ -1,6 +1,6 @@
 """Verify the canonical training gate without GPU, model weights or real data."""
 
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 from importlib.util import find_spec
 import io
@@ -16,6 +16,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from cxr_research.cli import main
+from cxr_research.data import q1_manifest
 from cxr_research.utils.errors import ContractError
 
 
@@ -41,10 +42,7 @@ class CanonicalLoRATests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("training.q1 train", result.stderr)
 
-    @unittest.skipUnless(all(find_spec(name) for name in ("torch", "PIL")), "Q1 runtime dependencies unavailable")
     def test_lock_checks_identity_audit_and_actual_bytes(self):
-        from cxr_research.training import q1
-
         with TemporaryDirectory() as temp:
             root = Path(temp)
             hashes = {}
@@ -61,16 +59,31 @@ class CanonicalLoRATests(unittest.TestCase):
             summary_path.write_text(json.dumps(summary))
             audit_path.write_text(json.dumps(audit))
             lock_path.write_text(json.dumps(summary | {"snapshot": "fixture", "subject_assignments_sha256": "fixture"}))
-            args = SimpleNamespace(manifest_dir=root, split_audit=audit_path)
-            with patch.object(q1, "MANIFEST_LOCK", lock_path):
-                self.assertEqual(q1.reviewed_manifest(args), hashes)
+            with patch.object(q1_manifest, "MANIFEST_LOCK", lock_path):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    q1_manifest.main(["--manifest-dir", str(root), "--split-audit", str(audit_path)])
+                self.assertEqual(json.loads(output.getvalue()), {"status": "verified", "manifest_sha256": hashes})
                 audit_path.write_text(json.dumps(audit | {"deterministic_rebuild": False}))
                 with self.assertRaisesRegex(ContractError, "reviewed split audit"):
-                    q1.reviewed_manifest(args)
+                    q1_manifest.verify_reviewed_manifest(root, audit_path)
                 audit_path.write_text(json.dumps(audit))
                 (root / "train.jsonl").write_text("changed")
                 with self.assertRaisesRegex(ContractError, "manifest changed"):
-                    q1.reviewed_manifest(args)
+                    q1_manifest.verify_reviewed_manifest(root, audit_path)
                 summary_path.write_text(json.dumps(summary | {"decision_id": "alternate"}))
                 with self.assertRaisesRegex(ContractError, "locked Q1 snapshot"):
-                    q1.reviewed_manifest(args)
+                    q1_manifest.verify_reviewed_manifest(root, audit_path)
+
+    @unittest.skipUnless(all(find_spec(name) for name in ("torch", "PIL")), "Q1 runtime dependencies unavailable")
+    def test_train_and_probe_reject_unreviewed_manifest_before_gpu_setup(self):
+        from cxr_research.training import q1
+
+        with TemporaryDirectory() as temp, patch.object(q1, "runtime") as runtime:
+            root = Path(temp)
+            (root / "manifest_summary.json").write_text("{}", encoding="utf-8")
+            args = SimpleNamespace(manifest_dir=root, split_audit=root / "missing.json")
+            for handler in (q1.train, q1.probe):
+                with self.subTest(command=handler.__name__), self.assertRaisesRegex(ContractError, "locked Q1 snapshot"):
+                    handler(args, q1.DEFAULTS)
+            runtime.assert_not_called()

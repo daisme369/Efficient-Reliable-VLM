@@ -21,6 +21,7 @@ from types import SimpleNamespace
 import torch
 from torch.nn import functional as F
 
+from cxr_research.data.q1_manifest import MANIFEST_LOCK, manifest_hashes, verify_reviewed_manifest
 from cxr_research.experiments.checkpoints import artifact_inventory, verify_artifacts
 from cxr_research.experiments.environment import environment, gpu_preflight
 from cxr_research.models.medgemma import load_model
@@ -55,9 +56,7 @@ DEFAULTS = {
     "logging_steps": 20,
     "checkpoint_steps": 10000,
 }
-SPLITS = ("train", "validation", "test")
 REPOSITORY = Path(__file__).resolve().parents[3]
-MANIFEST_LOCK = REPOSITORY / "configs/q1-manifest.json"
 
 
 def configuration(path: Path) -> dict:
@@ -104,15 +103,6 @@ def inference_settings(config: dict) -> dict:
     }
 
 
-def manifest_hashes(directory: Path, splits: tuple[str, ...]) -> dict:
-    summary = json.loads((directory / "manifest_summary.json").read_text(encoding="utf-8"))
-    expected = summary["manifest_sha256"]
-    actual = {split: file_hash(directory / f"{split}.jsonl") for split in splits}
-    if any(expected.get(split) != digest for split, digest in actual.items()):
-        raise ContractError("Q1 manifest changed after the mapping and split review")
-    return actual
-
-
 def offline_cache(cache: Path) -> None:
     os.environ["HF_HUB_CACHE"] = str(cache.resolve())
     os.environ["HF_HUB_OFFLINE"] = "1"
@@ -157,20 +147,6 @@ def supervised_loss(model, inputs, num_items_in_batch=None, *, return_outputs=Fa
     return (loss, outputs) if return_outputs else loss
 
 
-def reviewed_manifest(args) -> dict:
-    lock = json.loads(MANIFEST_LOCK.read_text(encoding="utf-8"))
-    summary = json.loads((args.manifest_dir / "manifest_summary.json").read_text(encoding="utf-8"))
-    fields = ("schema", "decision_id", "decision_sha256", "review_sha256", "manifest_sha256")
-    if any(summary.get(key) != lock[key] for key in fields):
-        raise ContractError(f"LoRA requires the locked Q1 snapshot {lock['snapshot']}")
-    audit = json.loads(args.split_audit.read_text(encoding="utf-8"))
-    if (audit.get("reviewed") is not True or audit.get("deterministic_rebuild") is not True
-            or audit.get("manifest_sha256") != lock["manifest_sha256"]
-            or audit.get("subject_assignments_sha256") != lock["subject_assignments_sha256"]):
-        raise ContractError("Q1 requires the reviewed split audit matching all three manifests")
-    return manifest_hashes(args.manifest_dir, SPLITS)
-
-
 def run_identity(settings, hashes, args) -> dict:
     return {"model_id": MODEL_ID, "model_revision": settings["revision"],
             "processor_revision": settings["revision"], "manifest_sha256": hashes,
@@ -194,7 +170,7 @@ def export_adapter(model, processor, directory: Path, identity: dict) -> None:
 
 
 def train(args, settings: dict) -> None:
-    hashes = reviewed_manifest(args)
+    hashes = verify_reviewed_manifest(args.manifest_dir, args.split_audit)
     training = Q1Dataset(args.manifest_dir / "train.jsonl", "train")
     validation = Q1Dataset(args.manifest_dir / "validation.jsonl", "validation")
     config, env = runtime(settings, args.cache_dir, "train")
@@ -405,7 +381,7 @@ def select_sample(args, settings) -> None:
 
 
 def probe(args, settings: dict) -> None:
-    hashes = reviewed_manifest(args)
+    hashes = verify_reviewed_manifest(args.manifest_dir, args.split_audit)
     train_set = Q1Dataset(args.manifest_dir / "train.jsonl", "train")
     selection = json.loads(args.sample.read_text(encoding="utf-8"))
     indices = selection["indices"]
@@ -580,7 +556,8 @@ def main() -> None:
         return
     try:
         if args.command == "check-manifest":
-            print(json.dumps({"status": "verified", "manifest_sha256": reviewed_manifest(args)}))
+            hashes = verify_reviewed_manifest(args.manifest_dir, args.split_audit)
+            print(json.dumps({"status": "verified", "manifest_sha256": hashes}))
             return
         settings = configuration(args.config)
         if args.command == "settings":
