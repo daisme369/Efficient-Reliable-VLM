@@ -221,7 +221,7 @@ function ChangePassword({ onClose }: { onClose: (changed: boolean) => void }) {
 }
 
 export function DemoBadge({ mode }: { mode?: 'mock' | 'real' }) {
-  return <Badge tone="info"><FlaskConical size={14} aria-hidden />{mode === 'real' ? 'Academic demo · real AI' : 'Demo · mock AI'}</Badge>;
+  return <Badge tone="info"><FlaskConical size={14} aria-hidden />{mode === 'real' ? 'Academic demo · real AI' : mode === 'mock' ? 'Demo · mock AI' : 'Academic demo'}</Badge>;
 }
 
 const desktopMedia = '(min-width: 1280px)';

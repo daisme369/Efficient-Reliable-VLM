@@ -57,7 +57,7 @@ export function Login() {
     <main className="login-main" id="main-content">
       <section className="login-card surface" aria-labelledby="login-heading">
         {auth.loading || auth.user ? <Skeleton label="Checking session" rows={4} /> : <>
-          <DemoBadge mode="mock" />
+          <DemoBadge />
           <div className="login-title"><h1 id="login-heading">Sign in to Thorax AI</h1><p>Use your assigned account to access the clinical workspace.</p></div>
           {auth.expired && <Notice tone="pending">Your session expired. Sign in again.</Notice>}
           {error && <div ref={summary} tabIndex={-1} id="login-error"><Notice tone="error">{error} {error.startsWith('Email or password') && <><a href="#email">Email</a> · <a href="#password">Password</a></>}</Notice></div>}

@@ -5,12 +5,13 @@ import { PASSWORDS, signIn } from './accounts';
 
 test('mock doctor reads a study and sees no upload actions', async ({ page }) => {
   await signIn(page, 'doctor@thorax.demo', PASSWORDS.doctor, /\/worklist$/);
-  await expect(page.getByText('Demo · mock AI')).toBeVisible();
+  await expect(page.getByText('Academic demo', { exact: true })).toBeVisible();  // the worklist cannot know the AI mode
   await page.getByRole('button', { name: 'Show studies for Eleanor Brooks' }).click();
   await expect(page.locator('#patient-studies-1').getByRole('row').nth(1)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add study' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Edit the study/ })).toHaveCount(0);
   await page.goto('/patients/1/studies/2411');
+  await expect(page.getByText('Demo · mock AI')).toBeVisible();
   await page.getByRole('button', { name: 'Analyze selected image' }).click();
   await expect(page.getByText('Preliminary AI report')).toBeVisible({ timeout: 20_000 });
   await page.getByRole('tab', { name: 'Similar cases' }).click();  // the mock has no signed cases: empty states, no errors

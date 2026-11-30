@@ -42,7 +42,7 @@ function AssignedPatients({ actor, localDemo }: { actor: number; localDemo: bool
   function touch() { void refresh(true).catch(() => {}); }
   function searchFor(value: string) { setInput(value); setSearch(value.trim()); setExpanded(null); touch(); }
   return <main className="page-wrap worklist" id="main-content">
-    <div className="page-heading"><div><h1>Assigned patients</h1><p>Open a chest X-ray study to start or continue your reading.</p></div><DemoBadge mode="mock" /></div>
+    <div className="page-heading"><div><h1>Assigned patients</h1><p>Open a chest X-ray study to start or continue your reading.</p></div><DemoBadge /></div>
     <section className="surface worklist-table" aria-label="Patient worklist">
       <div className="worklist-toolbar">
         <div className="section-heading"><ClipboardList size={20} aria-hidden /><h2>Patient worklist</h2></div>

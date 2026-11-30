@@ -42,6 +42,7 @@ export const VI: Record<string, string> = {
   'Repeat new password': 'Nhập lại mật khẩu mới',
   'Use 12–72 UTF-8 bytes. You stay signed in on this device.': 'Dùng 12–72 byte UTF-8. Bạn vẫn đăng nhập trên thiết bị này.',
   'Academic demo · real AI': 'Demo học thuật · AI thật',
+  'Academic demo': 'Demo học thuật',
   'Demo · mock AI': 'Demo · AI giả lập',
   'Desktop window required': 'Cần cửa sổ máy tính',
   'Thorax AI is designed for a desktop window at least 1280 px wide.': 'Thorax AI được thiết kế cho cửa sổ máy tính rộng tối thiểu 1280 px.',
