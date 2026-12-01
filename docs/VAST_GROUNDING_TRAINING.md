@@ -10,6 +10,10 @@ Impression. Hai luồng dùng chung bước tải, dựng manifest và xác minh
 mapping. M1 kết hợp tín hiệu câu trả lời và grounding để chọn khi nào
 abstain theo [kế hoạch nghiên cứu](../DETAILED_ACTION_PLAN.md).
 
+Để đọc kết quả M1, xem [kiến trúc, phép ghép dữ liệu và cách đánh giá](#8-phân-tích-phương-pháp-m1).
+Trong phân tích này, B1 chỉ dùng để chạy thử backbone và adapter.
+Run Blackwell đã hoàn tất dùng objective M1 v2 gồm ba tác vụ. [Kết quả M1 v2](#9-kết-quả-fine-tuning-m1-v2-trên-blackwell)
+
 ## 1. Chọn instance và chuẩn bị quyền truy cập
 
 - Mỗi người dùng credential PhysioNet của chính mình, có quyền và DUA của từng
@@ -420,3 +424,85 @@ hoặc bbox silver đủ ở nhóm báo cáo, metric tương ứng ghi số mẫ
 Dùng phần 6 để xác minh và tải adapter, checkpoint, config, protocol,
 `data_summary.json` và metrics về. Giữ bản sao private đã xác minh
 trước khi kết thúc thuê.
+
+## 8. Phân tích phương pháp M1
+
+Phần này mô tả objective `m1_v1_vqa_region_phrase_impression` trong mã của checkout. Run thực tế ở mục 9 dùng `m1_v2_vqa_region_impression`, với VQA, region và Impression.
+
+### M1 học gì từ mỗi ảnh?
+
+M1 khởi tạo một adapter LoRA mới trên MedGemma 1.5 4B IT. Ảnh đi qua bộ xử lý ảnh của checkpoint, vision encoder và projector. Decoder nhận biểu diễn ảnh cùng câu hỏi hoặc chỉ thị tác vụ. Base BF16, vision encoder và projector được đóng băng. Chỉ adapter ở các phép chiếu attention và MLP của language model nhận gradient. Cấu hình mẫu dùng rank 16, alpha 32, dropout 0,05, learning rate 0,0002, batch 1 tích lũy 8 bước và 1 epoch. Khi đọc một run, lấy giá trị thực từ config gắn với adapter. [Kiến trúc package](../src/cxr_research/README.md) · [Nạp model và gắn LoRA](../src/cxr_research/models/medgemma.py) · [Cấu hình mẫu](../configs/medgemma_b1.json)
+
+Mỗi hàng huấn luyện có một ảnh, một prompt và một target. Collator che prompt, token ảnh và padding khỏi loss. Cả bốn tác vụ dùng cùng cross-entropy cho token kế tiếp của assistant. Bbox là chuỗi JSON trên lưới 0–1000. IoU chỉ được tính khi đánh giá. [Dataset M1](../src/cxr_research/data/m1.py) · [Collator](../src/cxr_research/preprocessing/medgemma.py) · [Loss](../src/cxr_research/training/losses.py)
+
+| Tác vụ | Khóa ghép và điều kiện giữ mẫu | Target mà M1 học |
+| --- | --- | --- |
+| VQA | Ghép `image_id` của QA với `dicom_id` MIMIC, đối chiếu bệnh nhân và study, giữ ảnh AP/PA và đáp án có nội dung. Split development theo MIMIC chính thức. | Đáp án nguồn. Danh sách nhiều đáp án được nối theo thứ tự nguồn. |
+| VQA × Chest ImaGenome | Trên cùng ảnh, split VQA phải khớp split MIMIC và scene silver phải đủ điều kiện. Từ template và đáp án nguồn, lấy một cặp finding–vùng. Giữ tên vùng khớp chính xác sau chuẩn hóa, thuộc tính finding dương tính rõ ràng và bbox hợp lệ. Khóa cuối là `sample_id` của **câu hỏi**. | Thêm một mẫu hỏi vị trí cho QA đó. Box bao quanh cấu trúc giải phẫu mang finding. QA gốc vẫn là một mẫu trả lời. |
+| MS-CXR | Ghép ảnh theo tên file, đối chiếu split và kích thước. Gom các annotation cùng ảnh, category và phrase. | Một phrase → danh sách box của finding. Đây là tác vụ localization riêng. |
+| LLaVA-Rad | Đối chiếu đường dẫn ảnh, patient, study và phương pháp trích xuất. Giữ một bản ghi mỗi ảnh, sau đó một ảnh AP/PA mỗi study. Ưu tiên GPT-4, rồi PA khi cùng phương pháp, rồi thứ tự ID. | Một ảnh → trường `impression` có nội dung của báo cáo study. Model chỉ nhận ảnh và chỉ thị viết Impression ở đầu vào. |
+
+Trainer ghép bốn tập mẫu. Vì vậy một QA có thể tham gia dù ảnh thiếu LLaVA-Rad, và một study có thể đóng góp Impression dù thiếu QA. Phép giao ba nguồn trả lời câu hỏi về **độ phủ trên cùng ảnh**. Số mẫu train bằng tổng số QA, region, phrase và Impression sau lọc. Holdout áp dụng cho toàn bộ bệnh nhân thuộc test của bất kỳ nguồn nào, gold Chest ImaGenome hoặc `images_to_avoid`. [Chỉ mục nguồn và holdout](../scripts/gpu/grounding/source_index.py) · [Quy tắc QA–vùng](../scripts/gpu/grounding/qa_regions.py) · [Xuất mapping](../scripts/gpu/grounding/export_review.py)
+
+### Đo độ phủ của phép ghép
+
+Catalog v4 ngày 19/10/2026 ghi nhận **377.391 QA** nối được ảnh và tham chiếu scene graph, với **356.457 QA train** và **2.705 QA validation** trong export development. Các số này có trước bộ lọc holdout mở rộng, phép ghép finding–vùng và lựa chọn Impression của M1. Dùng `report.json` của **bundle đang đánh giá** cho độ phủ mapping, rồi dùng `data_summary.json` của run cho số target sau lọc theo tác vụ và fold. [Snapshot catalog v4](../DATA_MANIFESTS.md)
+
+Truy vấn sau chạy trên `$BUNDLE/mapping.sqlite` ở chế độ chỉ đọc. Mỗi QA được đếm đúng một lần. Nhóm có `has_box = 1` và `has_report_ref = 1` là giao của QA có bbox silver với bản ghi LLaVA-Rad trên đúng ảnh. Chia số QA trong nhóm đó cho tổng QA cùng split để ra độ phủ ba nguồn. Một ảnh hoặc bệnh nhân có thể xuất hiện ở nhiều nhóm vì các câu hỏi trên cùng ảnh có điều kiện grounding khác nhau.
+
+```sql
+SELECT i.split,
+       b.sample_id IS NOT NULL AS has_box,
+       c.image_id IS NOT NULL AS has_report_ref,
+       COUNT(*) AS qa,
+       COUNT(DISTINCT i.image_id) AS images,
+       COUNT(DISTINCT i.patient_id) AS patients
+FROM vqa AS v
+JOIN images AS i ON i.image_id = v.image_id
+LEFT JOIN chest_imagenome_bbox AS b ON b.sample_id = v.sample_id
+LEFT JOIN context_image AS c ON c.image_id = v.image_id
+GROUP BY i.split, has_box, has_report_ref
+ORDER BY i.split, has_box, has_report_ref;
+```
+
+`has_report_ref` chỉ xác nhận có bản ghi trên ảnh. Để biết số Impression thực sự học, xem `splits.train.impression` và `exclusions.train_empty_impression` trong `data_summary.json`. Export chọn bản ghi trước khi loader đọc nội dung Impression. Nếu bản ưu tiên rỗng và một bản cùng study có nội dung, loader bỏ study đó. Để đo mức mất mẫu, đếm riêng số study có một bản thay thế hợp lệ trong dữ liệu development và ghi phương pháp trích xuất. Với study nhiều view, cần kiểm tra chi tiết trong target có quan sát được từ ảnh đã chọn hay không. [Luật chọn bản ghi](../scripts/gpu/grounding/export_review.py) · [Đọc Impression](../src/cxr_research/data/m1.py) · [Schema LLaVA-Rad](https://physionet.org/content/llava-rad-mimic-cxr-annotation/1.0.0/)
+
+### Những yếu tố quyết định cách diễn giải kết quả
+
+1. **Grounding silver đo định vị giải phẫu.** MIMIC-Ext dùng nhãn Chest ImaGenome để sinh QA. Hai nguồn vì thế có chung nguồn gốc nhãn. Với câu hỏi nêu sẵn “phổi trái”, một model có thể vẽ đúng box phổi trái ngay cả khi chưa nhận ra finding. Mã cho phép các chương trình 2, 8, 22 và 31 ở bước phân tích, nhưng chương trình 22 thiếu vùng tường minh nên không sinh ứng viên. Chỉ chấm silver trên QA có box, ghi cả tỷ lệ được gán box và tách câu hỏi có nêu vùng. Báo riêng IoU phrase MS-CXR. Để kiểm tra việc sử dụng ảnh, có thể giữ nguyên câu hỏi và so sánh đáp ứng khi che vùng liên quan với khi che vùng đối chứng cùng diện tích. [Luật ghép](../scripts/gpu/grounding/qa_regions.py) · [MIMIC-Ext VQA](https://physionet.org/content/mimic-ext-mimic-cxr-vqa/1.0.0/) · [Chest ImaGenome](https://physionet.org/content/chest-imagenome/1.0.0/) · [MS-CXR](https://physionet.org/content/ms-cxr/1.1.0/)
+
+2. **Điểm grounding trong bộ ước lượng risk đo độ tự tin khi sinh tọa độ.** M1 sinh đáp án và bbox ở hai lượt riêng. Lượt bbox chỉ thấy ảnh và câu hỏi gốc. Do đó hai lượt có thể nhắc đến hai vị trí khác nhau mà cả hai vẫn tự tin. Cả hai tín hiệu dùng trung bình hình học xác suất token. Một box sai vị trí nhưng đúng định dạng vẫn có thể cho điểm cao, vì các token dấu ngoặc, dấu phẩy và chữ số đều tham gia. Prompt cho phép trả `[]`, nhưng target localization hiện chỉ có box dương tính. Danh sách rỗng và đầu ra sai định dạng cùng nhận tín hiệu 0. Trên các QA có nhãn, nên đối chiếu điểm bbox với IoU thực tế và đếm riêng box hợp lệ sai vị trí, `[]` và lỗi cú pháp. Giữ QA thiếu nhãn ở trạng thái chưa biết. [Sinh target](../src/cxr_research/data/m1.py) · [Tính confidence và risk](../src/cxr_research/evaluation/m1.py)
+
+3. **Nhãn “đáp án đúng” trong calibration là exact match sau chuẩn hóa chữ hoa/thường và khoảng trắng.** Hai đáp án liệt kê cùng tập finding theo thứ tự khác nhau bị tính sai và đi vào nhãn huấn luyện của bộ ước lượng risk. Selectivity hiện gộp tất cả QA của fold, kể cả template ngoài primary. Mẫu config có `primary_template_ids = []`. Khi đánh giá câu liệt kê, nên chấm bổ sung theo tập đáp án cho đúng loại template và báo riêng quần thể primary đã duyệt. Lexical F1 của Impression cũng cần đọc riêng với độ đúng finding, phủ định và bên tổn thương. [Chuẩn hóa và chấm VQA](../src/cxr_research/metrics/vqa.py) · [Nhãn calibration](../src/cxr_research/evaluation/m1.py) · [Mẫu chính sách template](../configs/catalog-preparation.template.json)
+
+4. **Tỷ trọng học phụ thuộc vào cả số mẫu và độ dài target.** Trainer hiện dùng chung loss theo token và chọn checkpoint theo `eval_loss` gộp trên fold `selection`. Một Impression dài đóng góp nhiều token hơn một câu “yes”. Để kiểm tra ích lợi của từng nguồn, nên ghi số mẫu, số token target và optimizer updates theo cấu hình. So sánh các biến thể M1 có/bỏ nhánh region hoặc Impression trên cùng bệnh nhân, với ngân sách cập nhật tương đương. [Trainer M1](../src/cxr_research/training/medgemma.py) · [Cách tính loss](../src/cxr_research/training/losses.py)
+
+Trong M1, bệnh nhân validation được chia cố định thành ba fold. `selection` dùng chọn checkpoint, `calibration` dùng fit logistic regression và chọn ngưỡng, `report` dùng đo coverage và risk thực tế. Khi có metrics, so sánh `answer_signal`, `grounding_signal` và `joint` **trên cùng adapter và cùng bệnh nhân report**. Báo số QA và bệnh nhân, AURC, coverage tại ngưỡng đã khóa, risk thực tế và khoảng tin cậy bootstrap theo bệnh nhân. Phép so sánh này đo giá trị bổ sung của tín hiệu bbox khi abstain. Tác dụng của việc thêm dữ liệu grounding vào fine-tuning cần phép so sánh các biến thể huấn luyện ở mục 4. [Đánh giá M1](../src/cxr_research/evaluation/m1.py) · [Câu hỏi nghiên cứu](../DETAILED_ACTION_PLAN.md)
+
+## 9. Kết quả fine-tuning M1 v2 trên Blackwell
+
+Run `m1-v2-blackwell-max-throughput` hoàn tất một epoch trên 378.832 mẫu, với objective `m1_v2_vqa_region_impression`. Train loss trung bình là **0,9582**. Loss ở cuối epoch trên fold chọn checkpoint là **0,6213**, tính trên **652 QA và 439 Impression**. Fold này có **0 mẫu region**, nên bbox dự đoán sai hay đúng đều không được chấm trực tiếp trong con số 0,6213. Artifact ghi `operation=train` và dành phần chất lượng câu trả lời cho một lượt evaluate riêng. [Run](../artifacts/m1-v2-blackwell-max-throughput/run.json) · [Metrics](../artifacts/m1-v2-blackwell-max-throughput/metrics.json) · [Cỡ mẫu](../artifacts/m1-v2-blackwell-max-throughput/data_summary.json)
+
+### Phân bố dữ liệu và ý nghĩa của phép ghép
+
+| Tác vụ | Train | Tỷ lệ mẫu train | Validation | Selection | Calibration | Report |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| VQA | 252.946 | 66,77% | 1.998 | 652 | 733 | 613 |
+| Chest ImaGenome region | 2.544 | 0,67% | 4 | 0 | 1 | 3 |
+| LLaVA-Rad Impression | 123.342 | 32,56% | 1.083 | 439 | 339 | 305 |
+| **Tổng mẫu tác vụ** | **378.832** | **100%** | **3.085** | **1.091** | **1.073** | **921** |
+
+- **Ghép QA–region.** Tỷ số region/QA là 2.544/252.946 = **1,01%** ở train và 4/1.998 = **0,20%** ở validation. Đây là độ phủ theo số QA. Trên fold report, một trường hợp trong ba box làm tỷ lệ đạt IoU ≥ 0,5 thay đổi **33,3 điểm phần trăm**. Nên đọc từng trường hợp và xem số QA bị loại ở từng bước ghép, nhất là đối chiếu split, template, finding dương tính, vùng và bbox hợp lệ. Số tổng hợp chưa chỉ ra bước nào làm mất nhiều mẫu nhất. [Phân bố theo fold](../artifacts/m1-v2-blackwell-max-throughput/data_summary.json) · [Quy tắc ghép trong checkout](../scripts/gpu/grounding/qa_regions.py)
+- **Impression.** Sau khi chọn bản ghi, 45.432/(123.342 + 45.432) = **26,92%** target ứng viên ở train và 394/(1.083 + 394) = **26,68%** ở validation bị loại vì rỗng. Tỷ lệ này chưa cho biết bao nhiêu study có bản trích xuất thay thế hợp lệ. Run lưu hash của mapping. Muốn biết chính xác số QA có cả box và bản ghi LLaVA-Rad trên đúng ảnh, cần đối chiếu bảng mapping v2 ứng với hash ấy. Ba số đếm tác vụ riêng lẻ cũng chưa cho biết tỷ trọng **token** mà mỗi nguồn đóng góp vào loss. [Tổng hợp và hash mapping](../artifacts/m1-v2-blackwell-max-throughput/data_summary.json)
+
+### Diễn biến tối ưu và checkpoint
+
+MedGemma 1.5 4B IT dùng BF16 và 29.802.496 tham số LoRA học được, rank 16, alpha 32, dropout 0,05. Run dùng seed 42, batch 21 × 4 bước tích lũy trên một GPU, tức batch hiệu dụng 84 và 4.510 bước optimizer. Learning rate khởi đầu 0,0002 và giảm tuyến tính. Trainer ghi **10,665 mẫu/giây**. Toàn tiến trình dùng **9,89 GPU-giờ** trên RTX PRO 6000 Blackwell Max-Q với VRAM cấp phát đỉnh **80,96 GiB**. Đây là tốc độ của cấu hình đã chạy. [Cấu hình và phần cứng](../artifacts/m1-v2-blackwell-max-throughput/run.json) · [Trạng thái Trainer](../artifacts/m1-v2-blackwell-max-throughput/progress.json)
+
+Trung bình các giá trị train loss được log mỗi 10 bước giảm từ **1,092** (bước 10–500) xuống **0,961** (1.010–2.000) và **0,905** (4.010–4.510). Xu hướng cho thấy optimizer tiếp tục giảm loss hỗn hợp. Chỉ bước **4.510** có validation loss. Checkpoint 4.500 là mốc lưu phục hồi, không có điểm validation để xếp hạng. Trọng số adapter xuất ra có cùng SHA-256 với `checkpoint-4510/adapter_model.safetensors`. Một mốc validation và hai tập mẫu khác thành phần chưa đủ để xác định overfitting hay mức cải thiện riêng của từng tác vụ. [Lịch sử loss](../artifacts/m1-v2-blackwell-max-throughput/history.csv) · [Biểu đồ](../artifacts/m1-v2-blackwell-max-throughput/graphs/training.png) · [Trainer state ở bước cuối](../artifacts/m1-v2-blackwell-max-throughput/checkpoint-4510/trainer_state.json)
+
+### Đánh giá tiếp trên adapter đã xuất
+
+1. **VQA và Impression.** Fold report có 613 QA và 305 Impression để đánh giá sinh đầu ra. Với VQA, báo riêng câu đóng, mở và liệt kê. Với Impression, ngoài lexical F1, kiểm tra finding, phủ định và bên tổn thương trên cùng bộ dự đoán. Thư mục run hiện có loss khi cung cấp chuỗi đích cho model (teacher forcing). Chưa có accuracy, IoU hay điểm chất lượng báo cáo.
+2. **Grounding và abstention.** Ba ca region ở fold report chỉ phù hợp để đọc từng ca. Cần một tập development có thêm bbox đã duyệt, tách bệnh nhân, để ước lượng chất lượng định vị. Riêng câu hỏi *điểm bbox có giúp dự báo đáp án sai hay không* có thể kiểm tra trên các QA có nhãn đáp án, kể cả khi thiếu box tham chiếu. Khi làm phép đo này, fit trên fold calibration, khóa ngưỡng rồi so sánh `answer_signal` với `joint` trên cùng 613 QA report, kèm AURC, coverage, risk thực tế và số bệnh nhân. Run training ghi `target_risk=null`. [Run record](../artifacts/m1-v2-blackwell-max-throughput/run.json)
+3. **Đúng phiên bản evaluator.** Run ghi commit `27ad688` với `git_dirty=true` và container image ID để trống theo ngoại lệ đã ghi nhận. Checkout tại commit này dùng objective v1, yêu cầu phrase MS-CXR và từ chối trường cấu hình `m1_performance` của v2. Để tái lập evaluation, cần bản mã hoặc diff v2 và manifest/mapping đúng hash ghi trong adapter. SHA-256 của adapter và hai checkpoint đã khớp toàn bộ inventory đi kèm (8 + 12 + 12 file). [Identity của adapter](../artifacts/m1-v2-blackwell-max-throughput/adapter/model_identity.json) · [Objective của checkout](../src/cxr_research/data/m1.py) · [Parser cấu hình](../src/cxr_research/experiments/config.py)
