@@ -26,7 +26,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from .db import columns as table_columns, connect
-from .vlm import SCREENING, VlmClient, VlmError, is_yes, model_version
+from .vlm import SCREENING, VlmClient, VlmError, is_yes, model_version, region_question
 
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS id_sequence (name TEXT PRIMARY KEY, value INTEGER NOT NULL)",
@@ -1026,7 +1026,7 @@ class ReadingStore:
                 # Draft report stays template-based on the approved findings, so it never calls the model service.
                 "provider_mode": "real" if real else "mock", "vlm_artifact": None if real else MODEL_ARTIFACTS[0],
                 "cv_artifact": MODEL_ARTIFACTS[1] if data["operation"] == "analyze" and not real else None,
-                "prompt_version": "roi-v1" if box else f"{data['operation']}-v1", "preprocessing_version": "canonical-v1",
+                "prompt_version": ("roi-grid-text-v1" if real else "roi-v1") if box else f"{data['operation']}-v1", "preprocessing_version": "canonical-v1",
                 "image_sha256": image["sha256"] if image else None,
                 "history_report_ids": [h["id"] for h in history] if uses_history else [],
                 "history_hashes": [sha(h["text"]) for h in history] if uses_history else [],
@@ -1038,7 +1038,10 @@ class ReadingStore:
         reading["jobs"].append({"request": request, "context": context, "submitted_at": submitted_ms,
                                 "failure": fault if fault == "timeout" or (fault == "detector" and data["operation"] == "analyze") else None})
         if real:
-            threading.Thread(target=self._run_vlm, args=(request_id, data["operation"], data["image_id"], data.get("question")), daemon=True).start()
+            question = data.get("question")
+            if box and question:  # without this the model would answer about the whole image, not the drawn region
+                question = region_question(box["bbox_xyxy"], image["width"], image["height"], question)
+            threading.Thread(target=self._run_vlm, args=(request_id, data["operation"], data["image_id"], question), daemon=True).start()
         return request, 202
 
 

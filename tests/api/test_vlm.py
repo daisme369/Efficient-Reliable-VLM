@@ -255,6 +255,25 @@ class RealModelReadingTests(unittest.TestCase):
         failed = self.submit({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?"})["latest_ai_request"]
         self.assertEqual((failed["status"], failed["error"]["code"], failed["error"]["retryable"]), ("failed", "AI_UNAVAILABLE", True))
 
+    def test_region_question_sends_the_box_on_the_model_grid(self):
+        analysis = self.submit({"operation": "analyze", "image_id": self.image["id"]})
+        box = next(b for b in analysis["boxes"] if b["source"] == "ai")
+        sent, real = [], self.app.state.readings.vlm
+
+        class Recording:
+            def answer(self, data, questions, *, regions):
+                sent.extend(questions)
+                return real.answer(data, questions, regions=regions)
+
+        self.app.state.readings.vlm = Recording()
+        request = self.submit({"operation": "ask", "image_id": self.image["id"], "box_id": box["id"],
+                               "question": "Is there a pleural effusion?"})["latest_ai_request"]
+        # The fake model's own effusion box, [150, 550, 450, 900] on the grid, comes back as the region.
+        self.assertEqual(sent, ["In the region [150,550,450,900] on a 0 to 1000 grid: Is there a pleural effusion?"])
+        self.assertEqual(request["provenance"]["prompt_version"], "roi-grid-text-v1")
+        last = self.doctor.get(f"/api/v1/sessions/{self.sid}/messages").json()["items"][-1]
+        self.assertEqual(last["box_id"], box["id"])
+
     def test_client_reports_an_unreachable_service_as_retryable(self):
         from thorax_api.vlm import VlmClient, VlmError
         with self.assertRaises(VlmError) as caught:
