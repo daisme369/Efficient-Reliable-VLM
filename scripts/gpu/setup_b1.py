@@ -87,6 +87,7 @@ def configure(prepared, output, revision, jira_issue=None, repository=ROOT, runt
     files = {"b1-local.json": local, "b1.json": remote}
     for name, raw in list(files.items()):
         protocol = json.loads((repository / "configs/protocol.template.json").read_text())
+        protocol.pop("access_review", None)
         protocol.update(status="draft", config_sha256=config_from_dict(raw).fingerprint,
             manifest_sha256=manifest.sha256, provenance_sha256=manifest.provenance_sha256,
             split_policy=provenance["split_policy"], input_policy=spec["input_policy"],
@@ -112,7 +113,7 @@ def configure(prepared, output, revision, jira_issue=None, repository=ROOT, runt
         "transfer_inventory_sha256": file_hash(output / "transfer-files.jsonl"),
         "profile": "BF16 frozen base; FP32 language-only LoRA adapters",
         "pending": [*(["jira_issue"] if jira_issue is None else []), "actual protocol review",
-                    "target-host data access review", "model terms and offline cache",
+                    "model terms and offline cache",
                     "locked Docker/GPU preflight", "real pilot, adapter reload and checkpoint recovery"],
         "files_sha256": {name: file_hash(output / name) for name in files}}
     write_json(output / "readiness.json", result)
@@ -122,7 +123,7 @@ def configure(prepared, output, revision, jira_issue=None, repository=ROOT, runt
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    draft = sub.add_parser("draft", help="write the documented data policies, leaving access decisions unresolved")
+    draft = sub.add_parser("draft", help="write the documented data policies and source provenance draft")
     draft.add_argument("--data-root", type=Path, required=True)
     draft.add_argument("--catalog", type=Path, required=True)
     draft.add_argument("--output", type=Path, required=True)

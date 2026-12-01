@@ -23,7 +23,7 @@ The Linux image, driver and package checks still apply. This exception does not
 authorize MedGemma training or change inference permissions.
 
 See [the local I/O smoke results](IO_SMOKE_STATUS.md) for the tested image and
-remaining clean-build checks, and [the proposed rental flow](RENTED_GPU_FLOW.md)
+remaining clean-build checks, and [the Vast rental runbook](RENTAL.md)
 for source, data and artifact staging.
 
 ## Host prerequisites

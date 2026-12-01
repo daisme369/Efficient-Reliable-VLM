@@ -133,7 +133,8 @@ class B1PipelineTests(unittest.TestCase):
 
     def stage_catalog(self):
         meta = self.base / "metadata.json"
-        sync.metadata_plan(self.env, self.root, meta, "synthetic private target", self.repository)
+        sync.metadata_plan(self.env, self.root, meta, None, self.repository)
+        self.assertNotIn("access_review", json.loads(meta.read_text()))
         self.fetch(meta)
         initial = self.root / "catalog-initial"
         with contextlib.redirect_stdout(io.StringIO()):
@@ -162,8 +163,7 @@ class B1PipelineTests(unittest.TestCase):
         spec_path = output / "catalog-preparation.json"
         spec = json.loads(spec_path.read_text())
         self.assertEqual(spec["answer_type_values"], {"verify": "closed", "choose": "closed", "query": "open"})
-        for key in ("access_review",):
-            spec[key] = "synthetic fixture review"
+        self.assertNotIn("access_review", spec)
         for source in spec["sources"].values():
             source.update(access="synthetic", license="synthetic")
             if "derivation" in source:

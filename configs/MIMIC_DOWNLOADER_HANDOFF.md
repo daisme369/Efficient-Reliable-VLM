@@ -8,6 +8,10 @@ this dataset. No QA mapping or training is started by these tools.
 
 ## Implemented replacement
 
+The historical command below includes an access-review reference. New runs may
+omit both access-review arguments. When a run supplies them, the launcher still
+verifies the referenced file against its hash.
+
 `scripts/gpu/download_mimic_jpeg.py` loads the existing externally hash-bound
 plan first. It checks source, publisher checksum coverage and expected count;
 it never calls LIST/HEAD or creates a replacement plan. Under the dataset's

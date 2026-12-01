@@ -133,6 +133,10 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.constructed, [])
         self.assertFalse(self.fx.receipt.exists())
 
+    def test_download_accepts_an_omitted_access_review_reference(self):
+        self.args.access_review = self.args.access_review_sha256 = None
+        self.assertEqual(self.run_download()["status"], "complete")
+
     def test_timed_stop_starts_after_preflight_and_prevents_new_requests(self):
         events = []
         self.args.stop_after_seconds = 210

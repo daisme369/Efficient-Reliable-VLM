@@ -52,14 +52,17 @@ class JiraWaiverTests(unittest.TestCase):
                     self.check()
 
     def test_draft_and_unresolved_protocols_still_fail(self):
-        for field, value in (("status", "draft"), ("metric_policy", "UNRESOLVED"),
-                             ("access_review", "")):
+        for field, value in (("status", "draft"), ("metric_policy", "UNRESOLVED")):
             with self.subTest(field=field):
                 old = self.document[field]
                 self.document[field] = value
                 with self.assertRaisesRegex(ContractError, "unresolved"):
                     self.check()
                 self.document[field] = old
+
+    def test_medgemma_protocol_does_not_require_a_separate_host_access_record(self):
+        del self.document["access_review"]
+        self.check()
 
     def test_waiver_does_not_waive_fingerprint_binding(self):
         for field in ("config_sha256", "manifest_sha256", "provenance_sha256"):

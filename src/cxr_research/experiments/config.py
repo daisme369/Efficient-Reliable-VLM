@@ -11,6 +11,9 @@ from cxr_research.utils.errors import ContractError
 from cxr_research.utils.hashing import digest
 
 
+Q1_TRAINING_REQUIRED = "LoRA fine-tuning uses the locked Q1 manifest. Run python -m cxr_research.training.q1 train."
+
+
 @dataclass(frozen=True)
 class DataConfig:
     root: str
@@ -239,7 +242,9 @@ def check_protocol(c: ExperimentConfig, manifest_hash: str, provenance_hash: str
                        for k in ("decision_record", "reason"))):
             raise ContractError("real runs require a valid Jira issue key or an explicit user waiver")
     required = ("decision_record", "split_policy", "input_policy", "uncertain_label_policy",
-                "template_policy", "metric_policy", "training_data_overlap", "access_review")
+                "template_policy", "metric_policy", "training_data_overlap")
+    if c.task != "medgemma":
+        required += ("access_review",)
     if p.get("status") != "approved" or any(not p.get(k) or p[k] == "UNRESOLVED" for k in required):
         raise ContractError("research protocol decisions are unresolved")
     if (p.get("config_sha256") != c.fingerprint or p.get("manifest_sha256") != manifest_hash

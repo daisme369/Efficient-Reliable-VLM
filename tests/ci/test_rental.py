@@ -181,8 +181,11 @@ class RentalBootstrapTests(unittest.TestCase):
         return rental_bootstrap.bootstrap(self.config_path, self.cache, self.source)
 
     def test_preflight_validates_manifest_and_protocol_without_starting_training(self):
-        with patch.object(rental_bootstrap, "gpu_preflight", return_value={"role": "train"}), \
-             patch.object(rental_bootstrap, "check_cache"):
+        git = [subprocess.CompletedProcess([], 0, stdout="a" * 40, stderr=""),
+               subprocess.CompletedProcess([], 0, stdout="", stderr="")]
+        with (patch.object(rental_bootstrap, "gpu_preflight", return_value={"role": "train"}),
+              patch.object(rental_bootstrap, "check_cache"),
+              patch.object(rental_bootstrap.subprocess, "run", side_effect=git)):
             result = self.check()
         self.assertEqual(result["status"], "preflight_passed")
         self.assertFalse(result["training_started"])

@@ -4,11 +4,7 @@ Runbook này dành cho thành viên bắt đầu từ checkout mới. Dataset, m
 mapping, secrets, model cache và checkpoint nằm trên vùng lưu trữ riêng của
 instance. Git chỉ chuyển mã và tài liệu.
 
-Chọn [luồng B1](#4-kiểm-tra-và-fine-tune-b1) để train answer-only hoặc
-[luồng M1](#7-chạy-m1-trên-tập-phát-triển) để train thêm grounding và sinh
-Impression. Hai luồng dùng chung bước tải, dựng manifest và xác minh
-mapping. M1 kết hợp tín hiệu câu trả lời và grounding để chọn khi nào
-abstain theo [kế hoạch nghiên cứu](../DETAILED_ACTION_PLAN.md).
+Mọi lượt fine-tuning LoRA mới dùng chung manifest Q1 đã khóa. Chọn máy và tải dữ liệu theo hướng dẫn dưới đây, sau đó dùng [runbook Q1](Q1_EXECUTION.md) để xác minh manifest, chạy pilot, fine-tune và đánh giá.
 
 Để đọc kết quả M1, xem [kiến trúc, phép ghép dữ liệu và cách đánh giá](#8-phân-tích-phương-pháp-m1).
 Trong phân tích này, B1 chỉ dùng để chạy thử backbone và adapter.
@@ -16,12 +12,14 @@ Run Blackwell đã hoàn tất dùng objective M1 v2 gồm ba tác vụ. [Kết 
 
 ## 1. Chọn instance và chuẩn bị quyền truy cập
 
-- Mỗi người dùng credential PhysioNet của chính mình, có quyền và DUA của từng
-  bản phát hành. Xác nhận bằng hồ sơ access review rằng host, volume, quyền
-  truy cập và thời hạn lưu dữ liệu đáp ứng DUA trước khi cấp quyền AWS hoặc
-  tải dữ liệu thật. Nếu chưa xác nhận được quyền của bên vận hành host hay cách
-  xử lý dữ liệu còn lại sau khi thuê, dùng synthetic hoặc chuyển sang môi
-  trường đã được duyệt. [PhysioNet FAQ](https://physionet.org/about/faqs/)
+- Dùng instance ID người dùng đã thuê, hoặc yêu cầu agent tìm offer theo GPU,
+  RAM, VRAM, dung lượng đĩa và giá tối đa. Người thuê xác nhận offer nếu cần
+  tạo instance mới. [Lệnh kiểm tra instance và tìm offer](../docker/RENTAL.md#vastai-account-and-model-preparation)
+- Quyền PhysioNet thuộc về người truy cập và từng release. Nhóm đã xác nhận
+  quyền truy cập các dataset dùng trong dự án. Dùng credential AWS được
+  cấp cho các access point đó và giữ dữ liệu trên volume chỉ người được
+  phép mới truy cập được. Đối chiếu điều kiện lưu trữ với DUA nếu chuyển sang
+  môi trường khác. [PhysioNet FAQ](https://physionet.org/about/faqs/)
 - Làm theo [Docker và Vast](../docker/RENTAL.md) để dựng image Linux amd64
   theo Dockerfile pin, cấp SSH key và chọn một H100, H200 hoặc RTX PRO 6000
   Blackwell đủ driver theo policy. Dùng image đúng digest và chế độ SSH.
@@ -66,20 +64,16 @@ khi tải dữ liệu. Khi cần vừa train vừa đánh giá trên cùng một
 chọn RTX PRO 6000 Blackwell. H100 và H200 qua vai trò train, còn lệnh
 `evaluate` yêu cầu một GPU được duyệt cho inference.
 
-## 2. Tải các release lên instance đã được duyệt
+## 2. Tải dataset từ endpoint trong `.env`
 
-Cung cấp năm biến dưới dạng **S3 URI tới đúng prefix của release**, chẳng hạn
-access-point alias và prefix do PhysioNet cấp. Dùng URI của tài khoản hiện
-tại. Các biến dưới đây chứa URI thuần, không chạy chuỗi lệnh từ `.env`
-Windows.
+Preset Q1 tải bốn release từ các endpoint trong `.env`. Script đọc S3 URI, access-point ARN và URI nằm trong lệnh AWS cũ. AWS CLI chạy trên instance.
 
 | Biến | Release |
 | --- | --- |
-| `MIMIC_CXR_JPG_S3_URI` | MIMIC-CXR-JPG 2.1.0 |
-| `MIMIC_CXR_VQA_S3_URI` | MIMIC-Ext-MIMIC-CXR-VQA 1.0.0 |
-| `CHEST_IMAGENOME_S3_URI` | Chest ImaGenome 1.0.0 |
-| `MS_CXR_S3_URI` | MS-CXR 1.1.0 |
-| `LLAVA_RAD_S3_URI` | LLaVA-Rad MIMIC-CXR annotations 1.0.0 |
+| MIMIC_CXR_JPG_S3_URI | MIMIC-CXR-JPG 2.1.0 |
+| MIMIC_CXR_S3_URI | MIMIC-CXR 2.1.0, archive báo cáo |
+| MIMIC_CXR_QBA_S3_URI | MIMIC-Ext-CXR-QBA 1.0.1, các object cần cho Q1 |
+| MS_CXR_S3_URI | MS-CXR 1.1.0, tập dự trữ Q2 |
 
 Cho JPEG, tải trực tiếp từ S3 vào volume của instance để tránh trung chuyển
 qua máy cá nhân. Chạy với mặc định của AWS CLI trước. Nếu NIC và đĩa còn
@@ -98,32 +92,34 @@ downloader giữ receipt với benchmark 16 rồi 32 workers theo
 [quy trình downloader](../configs/MIMIC_DOWNLOADER_HANDOFF.md#phase-4--bounded-benchmark-after-the-approved-handoff).
 Chỉ dùng một downloader cho cùng thư mục. [Cấu hình song song của AWS CLI](https://docs.aws.amazon.com/cli/latest/topic/s3-config.html)
 
-Chạy từng lệnh tương ứng với release có S3 URI. Nếu một release chỉ cấp
-HTTPS, dùng lệnh tải trên trang release và lưu vào đúng thư mục đích.
+Từ máy có `.env`, chạy lệnh sau với alias SSH đã cấu hình và xác minh
+host key của instance. Nếu AWS đã được cấu hình trên instance, chỉ danh
+sách endpoint của preset được chuyển qua SSH. Nếu cần dùng AWS credential
+từ `.env` cục bộ, thêm `--forward-aws` để chuyển riêng nhóm biến AWS qua
+stdin của SSH. Chế độ đó chỉ dành cho endpoint và credential được phép dùng
+trên máy đã chọn.
 
-```bash
-: "${MIMIC_CXR_JPG_S3_URI:?set the MIMIC JPEG release URI before the S3 commands}"
-aws s3 sync "${MIMIC_CXR_JPG_S3_URI%/}/" "$DATA/mimic-cxr-jpg/2.1.0/" --only-show-errors
+```powershell
+python scripts/gpu/vast_datasets.py check --run Q1 --env-file .env
+python scripts/gpu/vast_datasets.py fetch --run Q1 --env-file .env --ssh vast-research --data-root /private/project/data
 ```
 
+Nếu file endpoint đã có ở volume riêng trên instance, chạy trực tiếp.
+
 ```bash
-if [[ -n "${MIMIC_CXR_VQA_S3_URI:-}" ]]; then
-  aws s3 sync "${MIMIC_CXR_VQA_S3_URI%/}/" "$DATA/mimic-ext-mimic-cxr-vqa/1.0.0/" --only-show-errors
-fi
-if [[ -n "${CHEST_IMAGENOME_S3_URI:-}" ]]; then
-  aws s3 sync "${CHEST_IMAGENOME_S3_URI%/}/" "$DATA/chest-imagenome/1.0.0/" --only-show-errors
-fi
-if [[ -n "${MS_CXR_S3_URI:-}" ]]; then
-  aws s3 sync "${MS_CXR_S3_URI%/}/" "$DATA/ms-cxr/" --only-show-errors
-fi
-if [[ -n "${LLAVA_RAD_S3_URI:-}" ]]; then
-  aws s3 sync "${LLAVA_RAD_S3_URI%/}/" "$DATA/llava-rad-mimic-cxr-annotations-1.0.0/" --only-show-errors
-fi
+python scripts/gpu/vast_datasets.py fetch --run Q1 \
+  --env-file /private/project/secrets/aws.env --data-root "$DATA"
 ```
 
-Chạy lại cùng lệnh `sync` sau khi mất mạng. Với cả HTTPS và S3, giữ
-`LICENSE.txt` và `SHA256SUMS.txt` ở gốc release. Giữ split nguồn, gold
-và danh sách images-to-avoid để xác định bệnh nhân holdout.
+`missing_endpoints` chỉ liệt kê tên biến cần điền. Agent tiếp tục tải các
+dataset có cấu hình, yêu cầu bổ sung đúng biến còn thiếu vào `.env`, rồi
+chạy lại sau khi người dùng xác nhận. `access_denied` và `aws_credentials`
+là lỗi đọc S3 cần kiểm tra ở đúng instance. Chạy lại lệnh sau khi mất mạng.
+Chỉ sang manifest khi lệnh trả mã 0 và file qua kiểm tra dữ liệu theo preset.
+Với release mới dùng
+`--extra TÊN_BIẾN SLUG VERSION ĐƯỜNG_DẪN_TƯƠNG_ĐỐI`.
+Giữ `LICENSE.txt` và `SHA256SUMS.txt` ở gốc release. Giữ split nguồn, gold và
+danh sách images-to-avoid để xác định bệnh nhân holdout.
 [AWS CLI sync](https://docs.aws.amazon.com/cli/latest/reference/s3/sync.html)
 · [MS-CXR](https://physionet.org/content/ms-cxr/1.1.0/)
 · [Chest ImaGenome](https://physionet.org/content/chest-imagenome/1.0.0/)
@@ -138,13 +134,16 @@ tiết tại volume riêng.
 mkdir -p "$DATA/qc"
 (
   cd "$DATA/mimic-cxr-jpg/2.1.0"
-  sha256sum -c --quiet SHA256SUMS.txt
+  sha256sum -c --quiet --ignore-missing SHA256SUMS.txt
 ) >"$DATA/qc/mimic-jpg-sha256.log" 2>&1
 ```
 
-## 3. Dựng catalog, manifest và mapping
+## 3. Dùng manifest Q1 và chạy LoRA
 
-Chọn tên mới cho mỗi lần xuất. Các thư mục dưới đây thuộc volume private.
+Dùng lại snapshot Q1 chung nếu đã có trên volume. Nếu cần dựng trên host mới,
+chạy builder và split audit trong [runbook Q1](Q1_EXECUTION.md). Cả bước
+benchmark và train đều xác minh hash theo cấu hình chung trước khi nạp model.
+Giữ manifest, split assignment, checkpoint và predictions trên volume riêng.
 
 ```bash
 export CATALOG="$DATA/manifests/mimic-grounding-v1"

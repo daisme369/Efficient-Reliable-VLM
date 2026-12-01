@@ -4,6 +4,10 @@ These templates are development settings, not approved research protocols. `medg
 
 ## MedGemma BF16 LoRA profile
 
+All new LoRA runs use the [locked Q1 manifest](q1-manifest.json) through
+[Q1 execution](../docs/Q1_EXECUTION.md). The older profiles below describe
+checkpoint compatibility and earlier experiments.
+
 The B0/B1 templates explicitly set `train.precision: "bf16"` and
 `medgemma.quantization: "none"`, as requested in MODEL-2026-10-30 in
 `DETAILED_ACTION_PLAN.md`. B0 is frozen; B1 freezes the base model, vision tower
@@ -119,9 +123,8 @@ are not implicitly rebased to the YAML file's directory.
 seeds and config fingerprints, and writes nothing. It does not read datasets,
 approve protocols, check GPU compatibility or estimate cost. Before each actual
 training run, the existing CLI performs its data/protocol/GPU checks. B0 is
-frozen and cannot appear in a training sweep. MedGemma B1 uses the same sweep
-schema with `task: medgemma`, `baseline: B1`, a pinned model revision and its
-normal MedGemma settings.
+frozen and cannot appear in a training sweep. Run new LoRA configurations
+individually with the [Q1 trainer](../docs/Q1_EXECUTION.md) on the shared snapshot.
 
 Each run starts a fresh Python process and trains from its configured initial
 model, without sharing weights or optimizer state with previous runs. Process
@@ -147,9 +150,10 @@ real data stay in private storage, just like checkpoints.
 
 ## Data preparation
 
-For the implemented AWS metadata/selected-image download, MIMIC/VQA mapping,
-BF16 LoRA configuration, checkpoint recovery and monitoring commands, use
-[the B1 pipeline](B1_PIPELINE.md). It preserves explicit protocol and rental gates.
+For new MedGemma fine-tuning, download the Q1 inputs, then verify and reuse
+the shared Q1 snapshot. [Q1 execution](../docs/Q1_EXECUTION.md)
+
+[The B1 pipeline](B1_PIPELINE.md) documents the historical data preparation.
 
 For the separate binary-lung U-Net manifest, private pilot configuration and
 policy-gated startup, see [the U-Net pipeline](UNET_PIPELINE.md). That path uses
@@ -183,11 +187,12 @@ No real data, model, run directory or row-level output belongs in the source che
 
 ```bash
 PYTHONPATH=src python -m cxr_research evaluate --config /private/project/b0.json
-PYTHONPATH=src python -m cxr_research train --config /private/project/b1.json
 PYTHONPATH=src python -m cxr_research evaluate --config /private/project/b1-eval.json --checkpoint /private/project/runs/b1/adapter
 ```
 
-For evaluation, use a new `run_id` and retain the scientific configuration. Output paths/run names do not change its fingerprint. B1 export is an adapter; resumable Trainer checkpoints also contain optimizer/scheduler/RNG state. `train --resume <checkpoint>` verifies parent identity and content hashes and creates a new run directory. Keep the source MedGemma run and its checkpoints available during resume because Trainer may refer to an earlier best checkpoint.
+For historical evaluation, use a new `run_id` and retain the scientific
+configuration. For LoRA training and checkpoint recovery, use the Q1 commands
+on the shared manifest and keep the source run and checkpoint under private storage.
 
 U-Net uses `train --resume <epoch-NNNN.pt>` and `evaluate --checkpoint <epoch-NNNN.pt>`. Resume starts at an epoch boundary and copies the earlier selected best into the new run. Use the latest epoch checkpoint if the source run selected a better checkpoint after the one supplied. To change hyperparameters or total epochs, start a new experiment; exact resume requires the original fingerprint.
 

@@ -1,4 +1,4 @@
-"""Hugging Face LoRA/QLoRA training and adapter export."""
+"""Historical MedGemma training implementation for synthetic regression fixtures."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from pathlib import Path
 from math import ceil
 from cxr_research.data.datasets import VQADataset
 from cxr_research.experiments.checkpoints import artifact_inventory, verify_artifacts
+from cxr_research.experiments.config import Q1_TRAINING_REQUIRED
 from cxr_research.experiments.identity import _identity, _verify_parent
 from cxr_research.models.medgemma import load_model
 from cxr_research.preprocessing.medgemma import VQACollator
@@ -16,6 +17,8 @@ from cxr_research.utils.io import write_json
 
 
 def train(config, manifest, directory: Path, *, resume: Path | None = None, store=None, multitask=None):
+    if not config.data.synthetic:
+        raise ContractError(Q1_TRAINING_REQUIRED)
     if config.baseline != "B1":
         raise ContractError("only B1 is trainable")
     import torch
