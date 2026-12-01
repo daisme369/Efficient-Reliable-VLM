@@ -169,7 +169,7 @@ class VlmClient:
 
 def region_question(xyxy, width: int, height: int, question: str) -> str:
     """A drawn region, given to the model as text on the 0-1000 grid M1 uses for its own box outputs.
-    ponytail: M1 was never trained on box inputs; check on NIH boxes (docs/demo-data/m1-open-questions-plan.md, Part 2)
+    ponytail: M1 was never trained on box inputs; check on NIH boxes (docs/demo-data/m1-open-questions-2026-12-01.md, Part 2)
     and switch to sending a crop if the model ignores the coordinates."""
     x1, y1, x2, y2 = (round(v * GRID / size) for v, size in zip(xyxy, (width, height, width, height)))
     return f"In the region [{x1},{y1},{x2},{y2}] on a 0 to {GRID} grid: {question}"
