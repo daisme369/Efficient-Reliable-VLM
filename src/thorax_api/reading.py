@@ -182,12 +182,14 @@ def box_snapshot(box: dict) -> dict:
 class ReadingStore:
     def __init__(self, path: str | Path, *, clock: Callable[[], float], secret: bytes, is_allowed: Callable[[int, int], bool],
                  ai_paused: Callable[[], bool], record_ai: Callable[..., None],
-                 vlm: VlmClient | None = None, image_png: Callable[[int], bytes] | None = None):
+                 vlm: VlmClient | None = None, image_png: Callable[[int], bytes] | None = None,
+                 extra_vlms: dict[str, VlmClient] | None = None):
         self.path, self.clock, self.secret = str(path), clock, secret
         self.is_allowed, self.ai_paused, self.record_ai = is_allowed, ai_paused, record_ai
         # With a model service, analyze and ask run in a background thread; results wait here until the next poll.
         # ponytail: in memory, so a restart loses in-flight results and those jobs time out (retryable) at the deadline.
         self.vlm, self.image_png, self._vlm_results = vlm, image_png, {}
+        self.extra_vlms = extra_vlms or {}  # Ask AI may pick one of these instead of M1 (e.g. "b1"); Analyze always uses M1
         with connect(self.path) as db:
             for statement in SCHEMA:
                 db.execute(statement)
@@ -388,6 +390,7 @@ class ReadingStore:
             "initial_analysis": initial, "preliminary_report": dict(preliminary) if preliminary else None,
             "blockers": self._gate1(reading) + self._gate2(reading),
             "capabilities": {"provider_mode": "real" if self.vlm else "mock", "can_detect": True, "can_ask_roi": True,
+                             "models": self._models(),
                              "model_artifacts": [] if self.vlm else MODEL_ARTIFACTS},  # real artifacts come with each result
         }
 
@@ -531,11 +534,15 @@ class ReadingStore:
         reading["messages"].extend([question, response])
         return {"message_ids": [question["id"], response["id"]]}
 
-    def _run_vlm(self, request_id: int, operation: str, image_id: int, question: str | None) -> None:
+    def _models(self) -> list[str]:
+        return ["m1", *self.extra_vlms] if self.vlm else []
+
+    def _run_vlm(self, request_id: int, operation: str, image_id: int, question: str | None, model: str = "m1") -> None:
         """Background thread: one call to the model service. Never touches the database."""
         try:
             questions = list(SCREENING.values()) if operation == "analyze" else [question]
-            self._vlm_results[request_id] = ("ok", self.vlm.answer(self.image_png(image_id), questions, regions=True))
+            client = self.vlm if model == "m1" else self.extra_vlms[model]  # never falls back to M1
+            self._vlm_results[request_id] = ("ok", client.answer(self.image_png(image_id), questions, regions=True))
         except VlmError as problem:
             self._vlm_results[request_id] = ("error", problem)
         except Exception:  # noqa: BLE001 - any failure must end the job now instead of at the deadline
@@ -962,9 +969,10 @@ class ReadingStore:
             fields(body, ["operation", "image_id", "retry_of"])
             return {"operation": "analyze", "image_id": integer(body.get("image_id"), "image"), **retry}
         if op == "ask":
-            fields(body, ["operation", "image_id", "question", "box_id", "retry_of"])
+            fields(body, ["operation", "image_id", "question", "box_id", "model", "retry_of"])
             return {"operation": "ask", "image_id": integer(body.get("image_id"), "image"), "question": string(body.get("question"), "Question", 1, 2000).strip(),
-                    **({"box_id": integer(body["box_id"], "region")} if "box_id" in body else {}), **retry}
+                    **({"box_id": integer(body["box_id"], "region")} if "box_id" in body else {}),
+                    **({"model": string(body["model"], "Model", 1, 20)} if "model" in body else {}), **retry}
         if op == "draft_report":
             fields(body, ["operation", "findings_version", "retry_of"])
             return {"operation": "draft_report", "findings_version": integer(body.get("findings_version"), "findings version"), **retry}
@@ -984,6 +992,8 @@ class ReadingStore:
         if data["operation"] == "analyze" and reading["findings"]:
             fail(409, "FINDINGS_ALREADY_EXIST", "Continue reviewing the manually entered findings.")
         if data["operation"] == "ask":
+            if data.get("model", "m1") != "m1" and data["model"] not in self.extra_vlms:
+                invalid("Choose an available model.")
             if reading["analyzed_image_id"] is None:
                 fail(409, "ANALYSIS_REQUIRED", "Run the initial analysis before asking a question.")
             text = unicodedata.normalize("NFKC", data["question"]).lower()
@@ -1025,6 +1035,7 @@ class ReadingStore:
             "provenance": {
                 # Draft report stays template-based on the approved findings, so it never calls the model service.
                 "provider_mode": "real" if real else "mock", "vlm_artifact": None if real else MODEL_ARTIFACTS[0],
+                "model": data.get("model", "m1") if real else None,
                 "cv_artifact": MODEL_ARTIFACTS[1] if data["operation"] == "analyze" and not real else None,
                 "prompt_version": ("roi-grid-text-v1" if real else "roi-v1") if box else f"{data['operation']}-v1", "preprocessing_version": "canonical-v1",
                 "image_sha256": image["sha256"] if image else None,
@@ -1041,7 +1052,8 @@ class ReadingStore:
             question = data.get("question")
             if box and question:  # without this the model would answer about the whole image, not the drawn region
                 question = region_question(box["bbox_xyxy"], image["width"], image["height"], question)
-            threading.Thread(target=self._run_vlm, args=(request_id, data["operation"], data["image_id"], question), daemon=True).start()
+            threading.Thread(target=self._run_vlm, args=(request_id, data["operation"], data["image_id"], question,
+                                                         data.get("model", "m1")), daemon=True).start()
         return request, 202
 
 

@@ -274,6 +274,42 @@ class RealModelReadingTests(unittest.TestCase):
         last = self.doctor.get(f"/api/v1/sessions/{self.sid}/messages").json()["items"][-1]
         self.assertEqual(last["box_id"], box["id"])
 
+    def ask(self, body):
+        revision = self.doctor.get(f"/api/v1/sessions/{self.sid}").json()["session"]["revision"]
+        return self.doctor.post(f"/api/v1/sessions/{self.sid}/ai-requests", json=body,
+                                headers={"If-Match": f'"{revision}"', "Idempotency-Key": uuid.uuid4().hex})
+
+    def test_reader_can_ask_b1_and_the_answer_says_so(self):
+        from thorax_api.vlm import VlmClient, VlmError
+        b1 = VlmClient(self.url, KEY, model="fake-b1")
+        self.app.state.readings.extra_vlms = {"b1": b1}
+        analysis = self.submit({"operation": "analyze", "image_id": self.image["id"]})
+        self.assertEqual(analysis["capabilities"]["models"], ["m1", "b1"])
+        self.assertEqual(analysis["latest_ai_request"]["provenance"]["model"], "m1")
+        request = self.submit({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pleural effusion?",
+                               "model": "b1"})["latest_ai_request"]
+        self.assertEqual((request["status"], request["provenance"]["model"]), ("succeeded", "b1"))
+        last = self.doctor.get(f"/api/v1/sessions/{self.sid}/messages").json()["items"][-1]
+        self.assertEqual(last["model_version"], "fake-b1")
+        # A failed B1 question fails (no silent M1 answer), and its retry goes to B1 again.
+        self.app.state.readings.extra_vlms = {"b1": FailingClient(VlmError("The model service did not respond in time."))}
+        failed = self.submit({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?",
+                              "model": "b1"})["latest_ai_request"]
+        self.assertEqual((failed["status"], failed["provenance"]["model"]), ("failed", "b1"))
+        self.app.state.readings.extra_vlms = {"b1": b1}
+        retry = self.submit({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?",
+                             "model": "b1", "retry_of": failed["request_id"]})["latest_ai_request"]
+        self.assertEqual((retry["status"], retry["provenance"]["model"]), ("succeeded", "b1"))
+
+    def test_model_choice_is_validated(self):
+        analysis = self.submit({"operation": "analyze", "image_id": self.image["id"]})
+        self.assertEqual(analysis["capabilities"]["models"], ["m1"])  # B1 not configured: no picker
+        refused = self.ask({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?", "model": "b1"})
+        self.assertEqual(refused.status_code, 422, refused.text)
+        self.assertEqual(self.ask({"operation": "analyze", "image_id": self.image["id"], "model": "m1"}).status_code, 422)
+        ok = self.submit({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?", "model": "m1"})
+        self.assertEqual(ok["latest_ai_request"]["provenance"]["model"], "m1")
+
     def test_client_reports_an_unreachable_service_as_retryable(self):
         from thorax_api.vlm import VlmClient, VlmError
         with self.assertRaises(VlmError) as caught:

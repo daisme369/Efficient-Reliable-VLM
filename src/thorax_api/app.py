@@ -499,7 +499,8 @@ def create_app(
 
     readings = ReadingStore(db_path, clock=clock, secret=state.secret, is_allowed=doctor_still_allowed,
                             ai_paused=app.state.admin.ai_paused, record_ai=app.state.admin.record_ai_request,
-                            vlm=VlmClient.from_env(), image_png=lambda image_id: catalog.image_bytes(catalog.image(image_id)))
+                            vlm=VlmClient.from_env(), extra_vlms={k: c for k, c in {"b1": VlmClient.from_env("B1_")}.items() if c},
+                            image_png=lambda image_id: catalog.image_bytes(catalog.image(image_id)))
     app.state.readings = readings
     register_reading(app, store=readings, catalog=catalog, actor=actor, path_id=path_id, read_body=read_body, no_store=no_store, error=ApiError)
     app.state.case_index = CaseIndex(db_path)

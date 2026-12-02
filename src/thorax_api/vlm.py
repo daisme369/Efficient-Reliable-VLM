@@ -104,12 +104,14 @@ class VlmClient:
         self.url, self.key, self.model, self.calibration, self.timeout = url.rstrip("/"), key, model, calibration, timeout
 
     @classmethod
-    def from_env(cls) -> "VlmClient | None":
-        url, key = os.environ.get("THORAX_VLM_URL", ""), os.environ.get("THORAX_VLM_KEY", "")
+    def from_env(cls, prefix: str = "") -> "VlmClient | None":
+        """prefix "" is M1; "B1_" reads THORAX_VLM_B1_URL and THORAX_VLM_B1_MODEL. All models share THORAX_VLM_KEY."""
+        url, key = os.environ.get(f"THORAX_VLM_{prefix}URL", ""), os.environ.get("THORAX_VLM_KEY", "")
         if not (url and key):
             return None
-        calibration = load_calibration(os.environ.get("THORAX_VLM_CALIBRATION"), os.environ.get("THORAX_VLM_RISK_METHOD", "answer_signal"))
-        return cls(url, key, model=os.environ.get("THORAX_VLM_MODEL", "thorax-m1"), calibration=calibration)
+        calibration = None if prefix else load_calibration(  # calibrated on M1 only
+            os.environ.get("THORAX_VLM_CALIBRATION"), os.environ.get("THORAX_VLM_RISK_METHOD", "answer_signal"))
+        return cls(url, key, model=os.environ.get(f"THORAX_VLM_{prefix}MODEL", "thorax-m1"), calibration=calibration)
 
     def _complete(self, image_url: str, text: str, deadline: float) -> tuple[str, float]:
         """One greedy chat completion: the text and exp(mean token log-probability)."""
