@@ -320,6 +320,28 @@ class RealModelReadingTests(unittest.TestCase):
         ok = self.submit({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?", "model": "m1"})
         self.assertEqual(ok["latest_ai_request"]["provenance"]["model"], "m1")
 
+    def test_explicit_m1_is_the_same_request_as_no_model(self):
+        from thorax_api.vlm import VlmError
+        self.submit({"operation": "analyze", "image_id": self.image["id"]})
+        working = self.app.state.readings.vlm
+        self.app.state.readings.vlm = FailingClient(VlmError("The model service did not respond in time."))
+        failed = self.submit({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?",
+                              "model": "m1"})["latest_ai_request"]
+        self.assertEqual(failed["status"], "failed")
+        self.app.state.readings.vlm = working
+        retry = self.ask({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?",
+                          "retry_of": failed["request_id"]})
+        self.assertEqual(retry.status_code, 202, retry.text)  # not 409 CONTEXT_CHANGED
+
+    def test_b1_without_m1_is_refused(self):
+        from thorax_api.vlm import VlmClient
+        self.app.state.readings.vlm = None  # mock analysis; only a B1 server configured
+        self.app.state.readings.extra_vlms = {"b1": VlmClient(self.url, KEY, model="fake-b1")}
+        workspace = self.submit({"operation": "analyze", "image_id": self.image["id"]})
+        self.assertEqual(workspace["capabilities"]["models"], [])
+        refused = self.ask({"operation": "ask", "image_id": self.image["id"], "question": "Is there a pneumothorax?", "model": "b1"})
+        self.assertEqual(refused.status_code, 422, refused.text)
+
     def test_client_reports_an_unreachable_service_as_retryable(self):
         from thorax_api.vlm import VlmClient, VlmError
         with self.assertRaises(VlmError) as caught:

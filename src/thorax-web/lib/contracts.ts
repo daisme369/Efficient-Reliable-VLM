@@ -188,6 +188,7 @@ export interface ModelArtifact {
 
 export interface AIProvenance {
   provider_mode: ProviderMode;
+  model?: string | null;  // real AI: which model answered ("m1", "b1")
   vlm_artifact?: ModelArtifact | null;
   cv_artifact?: ModelArtifact | null;
   prompt_version?: string;

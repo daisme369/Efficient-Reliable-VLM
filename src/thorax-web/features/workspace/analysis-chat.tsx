@@ -117,6 +117,7 @@ export function ChatPanel({ data, image, actions, disabled, reason, attachment, 
     } else if (isTerminal(currentJob.status)) {
       restored.current = currentJob.request_id;
       setQuestion(value => value || submitted.question);
+      setModel(submitted.model ?? 'm1');  // a failed B1 question comes back still set to B1
     }
   }, [currentJob, submitted]);
   useEffect(() => {

@@ -970,9 +970,11 @@ class ReadingStore:
             return {"operation": "analyze", "image_id": integer(body.get("image_id"), "image"), **retry}
         if op == "ask":
             fields(body, ["operation", "image_id", "question", "box_id", "model", "retry_of"])
+            model = string(body["model"], "Model", 1, 20) if "model" in body else "m1"
             return {"operation": "ask", "image_id": integer(body.get("image_id"), "image"), "question": string(body.get("question"), "Question", 1, 2000).strip(),
                     **({"box_id": integer(body["box_id"], "region")} if "box_id" in body else {}),
-                    **({"model": string(body["model"], "Model", 1, 20)} if "model" in body else {}), **retry}
+                    # "m1" is the default and is left out, so naming it gives the same request (and context hash) as not
+                    **({"model": model} if model != "m1" else {}), **retry}
         if op == "draft_report":
             fields(body, ["operation", "findings_version", "retry_of"])
             return {"operation": "draft_report", "findings_version": integer(body.get("findings_version"), "findings version"), **retry}
@@ -992,7 +994,7 @@ class ReadingStore:
         if data["operation"] == "analyze" and reading["findings"]:
             fail(409, "FINDINGS_ALREADY_EXIST", "Continue reviewing the manually entered findings.")
         if data["operation"] == "ask":
-            if data.get("model", "m1") != "m1" and data["model"] not in self.extra_vlms:
+            if data.get("model", "m1") != "m1" and data["model"] not in self._models():  # B1 needs a real M1 analysis too
                 invalid("Choose an available model.")
             if reading["analyzed_image_id"] is None:
                 fail(409, "ANALYSIS_REQUIRED", "Run the initial analysis before asking a question.")

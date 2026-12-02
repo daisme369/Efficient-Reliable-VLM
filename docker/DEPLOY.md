@@ -165,6 +165,17 @@ The backend calls vLLM's OpenAI-compatible API. On AWS, `docker/gpu-setup.sh` do
 
 Delete the four `/thorax/vlm/*` parameters and redeploy to return to the fixed demo answers.
 
+**Current host: Modal.** AWS did not approve a GPU quota, so `docker/modal_vllm.py` runs the same image on a Modal L4:
+
+| Model | Modal function | URL |
+|---|---|---|
+| M1 | `serve` | `https://capvietanh11--thorax-vllm-serve.us-east.modal.run` |
+| B1 | `serve_b1` | `https://capvietanh11--thorax-vllm-serve-b1.us-east.modal.run` |
+
+- **Ask AI picker:** `/thorax/vlm/b1-url` and `/thorax/vlm/b1-model` turn on the second model in Ask AI. Delete both to remove it.
+- **Startup cost:** each model scales to zero after 15 idle minutes. A cold start takes 4–14 minutes, longer than the app's 55 s deadline, so open each `/health` URL before a demo.
+- **New settings need two deploys:** `aws-deploy.sh` keeps running the copy it started with before `git pull`. After a change adds new `.env` lines, run the deploy twice.
+
 ## Run it
 
 | Task | Command or step |

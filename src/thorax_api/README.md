@@ -24,6 +24,7 @@ python scripts/serve_api.py
 | `THORAX_VLM_URL` | unset | Base URL of the vLLM server (`vllm serve`, OpenAI-compatible API), without `/v1`. With `THORAX_VLM_KEY` set too, Analyze and Ask AI call the real model; otherwise they use the fixed demo answers |
 | `THORAX_VLM_KEY` | unset | vLLM's `--api-key`, sent as a Bearer token |
 | `THORAX_VLM_MODEL` | `thorax-m1` | vLLM's `--served-model-name`; `scripts/gpu/merge_m1_adapter.py` prints it with the adapter hash, and every answer records it |
+| `THORAX_VLM_B1_URL`, `THORAX_VLM_B1_MODEL` | unset | A second model (B1) that Ask AI may use instead of M1. Both must be set; it shares `THORAX_VLM_KEY`, has no calibration, and Analyze always uses M1 |
 | `THORAX_VLM_CALIBRATION` | unset | M1 `metrics.json`; turns on calibrated abstention. `THORAX_VLM_RISK_METHOD` picks `answer_signal` (default), `grounding_signal` or `joint` |
 | `THORAX_DEMO_AI_FAULT` | unset | `timeout` or `detector` to simulate AI failures |
 | `THORAX_LABELING` | unset | `1` turns the annotator labeling queue on. It is off by default: the doctor's Gate 1 review is the annotation (spec FR-017 keeps training-data export for later). While off, only the labeling routes return 404; annotators (residents) still sign in and read their assigned studies. |
