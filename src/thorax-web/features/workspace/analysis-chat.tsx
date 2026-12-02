@@ -83,6 +83,8 @@ type ChatProps = {
 
 export function ChatPanel({ data, image, actions, disabled, reason, attachment, clearAttachment, onDirty, visible }: ChatProps) {
   const [question, setQuestion] = useState('');
+  const [model, setModel] = useState('m1');
+  const models = data.capabilities.models ?? [];
   const [older, setOlder] = useState<MessageDTO[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>(undefined);
   const [loading, setLoading] = useState(false);
@@ -146,7 +148,7 @@ export function ChatPanel({ data, image, actions, disabled, reason, attachment, 
   function send() {
     if (!canSend || !image) return;
     setError('');
-    void actions.submit({ operation: 'ask', image_id: image.id, question: question.trim(), ...(attachment ? { box_id: attachment.id } : {}) }).catch(failure => { if (errorText(failure).includes('patient')) questionRef.current?.focus(); });
+    void actions.submit({ operation: 'ask', image_id: image.id, question: question.trim(), ...(attachment ? { box_id: attachment.id } : {}), ...(model !== 'm1' ? { model } : {}) }).catch(failure => { if (errorText(failure).includes('patient')) questionRef.current?.focus(); });
   }
   if (!analyzed && data.latest_findings) return <div className="panel-content"><EmptyState title="Manual review">Record your assessment in Findings, then prepare and approve the report.</EmptyState></div>;
   return <div className="panel-content chat-panel">
@@ -177,7 +179,9 @@ export function ChatPanel({ data, image, actions, disabled, reason, attachment, 
     {!readOnly && <form className="chat-form" onSubmit={event => { event.preventDefault(); send(); }}>
       {attachment && <div className="attachment"><Badge tone="info">Region {attachment.id} · {imageLabel(data.images, attachment.image_id)}</Badge><button className="icon-button" type="button" aria-label="Remove region attachment" onClick={clearAttachment}><X size={16} aria-hidden /></button></div>}
       <label className="field">Clinical observation or question<textarea ref={questionRef} rows={3} maxLength={2000} value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send(); } }} /></label>
-      <div className="chat-actions"><small className="mono muted">{question.length}/2000</small><button className="button primary" disabled={!canSend}><Send size={16} aria-hidden />Add to discussion</button></div>
+      <div className="chat-actions"><small className="mono muted">{question.length}/2000</small>
+        {models.length > 1 && <label className="field">Model<select value={model} onChange={event => setModel(event.target.value)}>{models.map(id => <option key={id} value={id}>{id === 'b1' ? 'B1 (short answers)' : id.toUpperCase()}</option>)}</select></label>}
+        <button className="button primary" disabled={!canSend}><Send size={16} aria-hidden />Add to discussion</button></div>
       <p className="muted dense">{!analyzed ? 'Analyze this study before starting the discussion.' : reason || 'Do not enter patient names or patient codes.'}</p>
     </form>}
   </div>;

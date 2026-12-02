@@ -175,7 +175,7 @@ export interface MessageDTO {
 
 export type AICommand =
   | { operation: 'analyze'; image_id: number; retry_of?: number }
-  | { operation: 'ask'; image_id: number; question: string; box_id?: number; retry_of?: number }
+  | { operation: 'ask'; image_id: number; question: string; box_id?: number; model?: string; retry_of?: number }
   | { operation: 'draft_report'; findings_version: number; retry_of?: number };
 
 export type AIStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled';
@@ -222,6 +222,7 @@ export interface Capabilities {
   provider_mode: ProviderMode;
   can_detect: boolean;
   can_ask_roi: boolean;
+  models?: string[];  // real AI: the models Ask AI may use, M1 first; absent or [] in mock mode
   model_artifacts: ModelArtifact[];
 }
 

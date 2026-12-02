@@ -372,7 +372,7 @@ function command(body: Record<string, unknown>): AICommand {
     return { operation: 'analyze', image_id: integer(body.image_id, 'image'), ...retry };
   }
   if (body.operation === 'ask') {
-    fields(body, ['operation', 'image_id', 'question', 'box_id', 'retry_of']);
+    fields(body, ['operation', 'image_id', 'question', 'box_id', 'model', 'retry_of']);  // the mock has one model; a choice is ignored
     return {
       operation: 'ask', image_id: integer(body.image_id, 'image'),
       question: string(body.question, 'Question', 1, 2000).trim(),

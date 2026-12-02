@@ -565,6 +565,7 @@ export const VI: Record<string, string> = {
   'User': 'Người dùng',
   'Duration': 'Thời lượng',
   'Model': 'Model',
+  'B1 (short answers)': 'B1 (trả lời ngắn)',
   'Analyze image': 'Phân tích ảnh',
   'Ask AI': 'Hỏi AI',
   'Draft report': 'Soạn báo cáo',
