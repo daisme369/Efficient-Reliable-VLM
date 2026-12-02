@@ -177,3 +177,13 @@ class UploadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StudyDateTests(unittest.TestCase):
+    def test_today_anywhere_on_earth_is_not_the_future(self):
+        from datetime import date, datetime, timezone
+        from thorax_api.app import latest_study_date
+        # 18:00 UTC on 2 Dec is already 3 Dec in Vietnam (UTC+7) and Kiribati (UTC+14), but 4 Dec nowhere.
+        evening = datetime(2026, 12, 2, 18, 0, tzinfo=timezone.utc).timestamp()
+        self.assertEqual(latest_study_date(evening), date(2026, 12, 3))
+        self.assertEqual(latest_study_date(datetime(2026, 12, 2, 9, 0, tzinfo=timezone.utc).timestamp()), date(2026, 12, 2))

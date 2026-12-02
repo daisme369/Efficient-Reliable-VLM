@@ -23,7 +23,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 from urllib.parse import urlsplit
 
@@ -79,6 +79,12 @@ def _is_loopback(host: str | None) -> bool:
         return ipaddress.ip_address(host.strip("[]")).is_loopback
     except ValueError:
         return False
+
+
+def latest_study_date(now: float) -> date:
+    """The latest calendar date anywhere on Earth (UTC+14): a study dated "today" in the technician's own time zone
+    must not be refused as being in the future while UTC is still on yesterday."""
+    return (datetime.fromtimestamp(now, timezone.utc) + timedelta(hours=14)).date()
 
 
 def create_app(
@@ -395,7 +401,7 @@ def create_app(
             day = datetime.strptime(study_date, "%Y-%m-%d").date()
         except ValueError:
             raise invalid("Enter the study date as YYYY-MM-DD.") from None
-        if not datetime(1900, 1, 1).date() <= day <= datetime.fromtimestamp(clock(), timezone.utc).date():
+        if not datetime(1900, 1, 1).date() <= day <= latest_study_date(clock()):
             raise invalid("The study date cannot be in the future.")
         if not 1 <= len(indication.strip()) <= 200:
             raise invalid("Enter the indication (1–200 characters).")
