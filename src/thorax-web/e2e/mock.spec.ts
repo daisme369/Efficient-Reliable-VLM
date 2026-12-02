@@ -47,3 +47,11 @@ test('mock admin gets the demo console only', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Patients' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: 'Activity log' })).toHaveCount(0);
 });
+
+test('about page credits the NIH images', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'About and data credits' }).click();
+  await expect(page.getByRole('heading', { name: 'About Thorax AI' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'nihcc.app.box.com/v/ChestXray-NIHCC' })).toHaveAttribute('href', 'https://nihcc.app.box.com/v/ChestXray-NIHCC');
+  await expect(page.getByText('IEEE CVPR, pp. 3462–3471, 2017')).toBeVisible();
+});

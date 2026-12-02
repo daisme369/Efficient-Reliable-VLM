@@ -116,6 +116,8 @@ input, textarea, select { min-width: 0; }
 .login-title p, .page-heading p { color: var(--muted); margin-top: 6px; }
 .login-form { display: grid; gap: 16px; }
 .login-submit { margin-top: 4px; }
+.about-card { width: min(100%, 720px); padding: 32px; display: grid; gap: 16px; line-height: 1.5; }
+.about-card h1 { font-size: 28px; } .about-card h2 { font-size: 18px; margin-top: 8px; } .about-card .citation { color: var(--muted); font-size: 14px; }
 .login-foot { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 .password-field { display: flex; position: relative; }
 .password-field input { padding-right: 48px; }

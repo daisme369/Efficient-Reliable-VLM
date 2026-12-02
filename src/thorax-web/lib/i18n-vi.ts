@@ -74,6 +74,11 @@ export const VI: Record<string, string> = {
   'Show password': 'Hiện mật khẩu',
   'Signing in…': 'Đang đăng nhập…',
   'For authorized accounts': 'Dành cho tài khoản được cấp quyền',
+  'About and data credits': 'Giới thiệu và nguồn dữ liệu',
+  'About Thorax AI': 'Giới thiệu Thorax AI',
+  'Demo images': 'Ảnh demo',
+  'AI models': 'Mô hình AI',
+  'Back to sign in': 'Quay lại đăng nhập',
 
   // Worklist
   'Assigned patients': 'Bệnh nhân được phân công',

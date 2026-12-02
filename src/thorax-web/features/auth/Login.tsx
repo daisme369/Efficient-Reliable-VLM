@@ -66,7 +66,7 @@ export function Login() {
             <label className="field" htmlFor="password">Password<span className="password-field"><input id="password" autoComplete="current-password" required type={visible ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} aria-describedby={error ? 'login-error' : undefined} /><button type="button" className="icon-button" aria-label={visible ? 'Hide password' : 'Show password'} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={19} aria-hidden /> : <Eye size={19} aria-hidden />}</button></span></label>
             <button className="button primary login-submit" disabled={submitting || Boolean(retryUntil) || !email.trim() || !password}>{submitting ? <Spinner /> : <ArrowRight size={17} aria-hidden />}{submitting ? 'Signing in…' : 'Sign in'}</button>
           </form>
-          <div className="login-foot"><ShieldCheck size={17} aria-hidden /> For authorized accounts</div>
+          <div className="login-foot"><ShieldCheck size={17} aria-hidden /> For authorized accounts · <a href="/about">About and data credits</a></div>
         </>}
       </section>
     </main>
