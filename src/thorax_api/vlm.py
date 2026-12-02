@@ -107,11 +107,12 @@ class VlmClient:
     def from_env(cls, prefix: str = "") -> "VlmClient | None":
         """prefix "" is M1; "B1_" reads THORAX_VLM_B1_URL and THORAX_VLM_B1_MODEL. All models share THORAX_VLM_KEY."""
         url, key = os.environ.get(f"THORAX_VLM_{prefix}URL", ""), os.environ.get("THORAX_VLM_KEY", "")
-        if not (url and key):
+        model = os.environ.get(f"THORAX_VLM_{prefix}MODEL") or ("" if prefix else "thorax-m1")
+        if not (url and key and model):  # a second model needs its own served name, or its answers would be mislabelled
             return None
         calibration = None if prefix else load_calibration(  # calibrated on M1 only
             os.environ.get("THORAX_VLM_CALIBRATION"), os.environ.get("THORAX_VLM_RISK_METHOD", "answer_signal"))
-        return cls(url, key, model=os.environ.get(f"THORAX_VLM_{prefix}MODEL", "thorax-m1"), calibration=calibration)
+        return cls(url, key, model=model, calibration=calibration)
 
     def _complete(self, image_url: str, text: str, deadline: float) -> tuple[str, float]:
         """One greedy chat completion: the text and exp(mean token log-probability)."""

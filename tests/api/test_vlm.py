@@ -121,6 +121,16 @@ class VllmClientTests(unittest.TestCase):
         alone = VlmClient(self.url, KEY).answer(png(), ["Is there a pleural effusion?"], regions=False)["results"][0]
         self.assertEqual((alone["region_status"], alone["boxes_xyxy"]), ("not_requested", []))
 
+    def test_a_second_model_without_a_served_name_is_not_configured(self):
+        from unittest import mock
+        from thorax_api.vlm import VlmClient
+        env = {"THORAX_VLM_KEY": KEY, "THORAX_VLM_URL": self.url, "THORAX_VLM_B1_URL": self.url}
+        with mock.patch.dict("os.environ", {**env, "THORAX_VLM_B1_MODEL": ""}):
+            self.assertIsNone(VlmClient.from_env("B1_"))  # an unnamed B1 would answer under "" or M1's name
+            self.assertEqual(VlmClient.from_env().model, "thorax-m1")
+        with mock.patch.dict("os.environ", {**env, "THORAX_VLM_B1_MODEL": "medgemma-b1"}):
+            self.assertEqual(VlmClient.from_env("B1_").model, "medgemma-b1")
+
     def test_wrong_key_is_not_retryable(self):
         from thorax_api.vlm import VlmClient, VlmError
         with self.assertRaises(VlmError) as caught:

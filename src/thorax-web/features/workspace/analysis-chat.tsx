@@ -148,7 +148,7 @@ export function ChatPanel({ data, image, actions, disabled, reason, attachment, 
   function send() {
     if (!canSend || !image) return;
     setError('');
-    void actions.submit({ operation: 'ask', image_id: image.id, question: question.trim(), ...(attachment ? { box_id: attachment.id } : {}), ...(model !== 'm1' ? { model } : {}) }).catch(failure => { if (errorText(failure).includes('patient')) questionRef.current?.focus(); });
+    void actions.submit({ operation: 'ask', image_id: image.id, question: question.trim(), ...(attachment ? { box_id: attachment.id } : {}), ...(model !== 'm1' && models.includes(model) ? { model } : {}) }).catch(failure => { if (errorText(failure).includes('patient')) questionRef.current?.focus(); });
   }
   if (!analyzed && data.latest_findings) return <div className="panel-content"><EmptyState title="Manual review">Record your assessment in Findings, then prepare and approve the report.</EmptyState></div>;
   return <div className="panel-content chat-panel">
