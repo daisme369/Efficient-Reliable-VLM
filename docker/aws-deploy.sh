@@ -24,6 +24,8 @@ if [ -n "$calibration" ]; then printf '%s' "$calibration" > docker/calibration/m
   echo "THORAX_VLM_URL=$(optional /thorax/vlm/url)"
   echo "THORAX_VLM_KEY=$(optional /thorax/vlm/key)"
   echo "THORAX_VLM_MODEL=$(optional /thorax/vlm/model)"
+  echo "THORAX_VLM_B1_URL=$(optional /thorax/vlm/b1-url)"
+  echo "THORAX_VLM_B1_MODEL=$(optional /thorax/vlm/b1-model)"
   echo "THORAX_VLM_CALIBRATION=${calibration:+/calibration/metrics.json}"
 } > docker/.env
 
