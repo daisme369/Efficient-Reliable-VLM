@@ -23,24 +23,41 @@ sys.path.insert(0, str(ROOT / "src"))
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--config", type=Path, required=True, help="the exact config the adapter was trained with")
+    parser.add_argument("--config", type=Path, help="the exact config the adapter was trained with")
+    parser.add_argument("--without-config", action="store_true",
+                        help="the training config is lost (B1): take the base model and revision from the adapter itself, "
+                             "keep every other check, and record config_verified=false")
     parser.add_argument("--adapter", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if bool(args.config) == args.without_config:
+        parser.error("pass exactly one of --config or --without-config")
 
     import torch
     from peft import PeftModel
     from transformers import AutoModelForImageTextToText, AutoProcessor
     from cxr_research.experiments.checkpoints import verify_artifacts
-    from cxr_research.experiments.config import load_config
+    from cxr_research.experiments.config import MedGemmaConfig, load_config
     from cxr_research.utils.hashing import digest
 
     identity = json.loads((args.adapter / "model_identity.json").read_text(encoding="utf-8"))
-    config = load_config(args.config)
-    if config.fingerprint != identity["config_sha256"]:
-        raise SystemExit("--config is not the config this adapter was trained with.")
     adapter_sha = digest(verify_artifacts(args.adapter))  # refuses a changed or incomplete adapter
-    m = config.medgemma
+    if args.config:
+        config = load_config(args.config)
+        if config.fingerprint != identity["config_sha256"]:
+            raise SystemExit("--config is not the config this adapter was trained with.")
+        m = config.medgemma
+    else:
+        # ponytail: the default prompt and token limit are assumed, not proven; the processor and chat template
+        # checks below still bind the merge to what training used. Use --config once the run's config turns up.
+        base = json.loads((args.adapter / "adapter_config.json").read_text(encoding="utf-8"))["base_model_name_or_path"]
+        defaults = MedGemmaConfig()
+        if base != defaults.model_id:
+            raise SystemExit(f"The adapter's base model {base} is not {defaults.model_id}.")
+
+        class m:  # the fields this script reads from config.medgemma
+            model_id, revision = base, identity["model_revision"]
+            prompt, max_new_tokens = defaults.prompt, defaults.max_new_tokens
     processor = AutoProcessor.from_pretrained(m.model_id, revision=m.revision, trust_remote_code=False)
     if digest(processor.to_dict()) != identity["processor_sha256"] or digest(processor.chat_template) != identity["chat_template_sha256"]:
         raise SystemExit("The processor or chat template differs from the one used in training.")
@@ -52,7 +69,8 @@ def main() -> None:
     name = f"medgemma-{identity.get('objective', 'adapter').split('_')[0]}-{adapter_sha[:12]}"
     (args.out / "thorax_merge.json").write_text(json.dumps({
         "served_model_name": name, "base_model": m.model_id, "base_revision": m.revision, "adapter_sha256": adapter_sha,
-        "config_sha256": identity["config_sha256"], "system_prompt": m.prompt, "max_new_tokens": m.max_new_tokens}, indent=2))
+        "config_sha256": identity["config_sha256"], "config_verified": bool(args.config),
+        "system_prompt": m.prompt, "max_new_tokens": m.max_new_tokens}, indent=2))
     print(f"Merged into {args.out}. Serve it with --served-model-name {name} and set THORAX_VLM_MODEL={name}.")
 
 
